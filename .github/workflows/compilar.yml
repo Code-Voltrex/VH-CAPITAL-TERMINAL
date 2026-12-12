@@ -1,0 +1,92 @@
+# Compila VH Capital Terminal: APK de Android (Ubuntu) e instalador .exe de Windows (Windows),
+# y publica ambos en la pestaña «Releases» del repositorio. Se ejecuta en cada cambio del código.
+name: Compilar app
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["datos/**", "**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # Firma fija de la APK: así cada versión nueva se instala encima de la anterior.
+  FIRMA_PW: "zw2Ci9MrJTNzprTbWx450nM5"
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Generar la carpeta de Android
+        run: flutter create --platforms=android --org cl.vhcapital --project-name alergico_al_negativo .
+      - name: Nombre, permisos y enlaces de la app
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="[^"]*"/android:label="VH Capital"/' $M
+          sed -i 's#<manifest xmlns:android="http://schemas.android.com/apk/res/android">#&\n    <uses-permission android:name="android.permission.INTERNET"/>#' $M
+          sed -i 's#<queries>#&\n        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>#' $M
+          grep -n "INTERNET\|label\|scheme" $M
+      - run: flutter pub get
+      - name: Ícono VH Capital
+        run: dart run flutter_launcher_icons
+      - name: Revisión del código
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Compilar APK
+        run: flutter build apk --release
+      - name: Firmar con la firma fija
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner sign --ks firma/vhcapital.p12 --ks-pass env:FIRMA_PW --ks-key-alias vhcapital --key-pass env:FIRMA_PW             --out "VH-Capital-${{ github.run_number }}.apk" build/app/outputs/flutter-apk/app-release.apk
+          $BT/apksigner verify --print-certs "VH-Capital-${{ github.run_number }}.apk" | head -3
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: "VH-Capital-*.apk" }
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Generar la carpeta de Windows
+        run: flutter create --platforms=windows --org cl.vhcapital --project-name alergico_al_negativo .
+      - name: Nombre de la ventana y del programa
+        shell: pwsh
+        run: |
+          (Get-Content windows/CMakeLists.txt) -replace 'set\(BINARY_NAME "alergico_al_negativo"\)', 'set(BINARY_NAME "VHCapital")' | Set-Content windows/CMakeLists.txt
+          (Get-Content windows/runner/main.cpp) -replace 'L"alergico_al_negativo"', 'L"VH Capital"' | Set-Content windows/runner/main.cpp
+          (Get-Content windows/runner/Runner.rc) -replace '"alergico_al_negativo"', '"VH Capital"' | Set-Content windows/runner/Runner.rc
+      - run: flutter pub get
+      - name: Ícono VH Capital
+        run: dart run flutter_launcher_icons
+      - name: Compilar para Windows
+        run: flutter build windows --release
+      - name: Crear el instalador
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DVersion=2.0.${{ github.run_number }} instalador/vhcapital.iss
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "VH-Capital-Windows-portable-${{ github.run_number }}.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: "VH-Capital-*" }
+
+  publicar:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true, path: salida }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.${{ github.run_number }}
+          name: VH Capital Terminal 2.0.${{ github.run_number }}
+          body: |
+            **Android:** descarga el archivo .apk en el teléfono y tócalo para instalar (acepta «instalar apps de origen desconocido»).
+            **Windows:** descarga «VH Capital Instalador» y ejecútalo; crea el ícono en el Escritorio y en Inicio.
+          files: salida/*

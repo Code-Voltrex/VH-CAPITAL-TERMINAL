@@ -1,0 +1,138 @@
+// Contenedor de la app unificada para el administrador: pestañas de VH Capital + la Terminal.
+// Material Design.
+import 'package:flutter/material.dart';
+// Paleta común.
+import '../theme.dart';
+// Pantalla original de la Terminal (búsqueda, macro, cartera, watchlist, comparador, IA).
+import '../screens/home_screen.dart';
+// Modelo y pestañas de VH Capital.
+import 'vh_model.dart';
+import 'vh_paginas.dart';
+import 'vh_util.dart';
+
+/// Barra de navegación con 7 destinos: 6 de VH Capital y la Terminal.
+class VhShell extends StatefulWidget {
+  // Constructor.
+  const VhShell({super.key});
+  @override
+  State<VhShell> createState() => _VhShellState();
+}
+
+class _VhShellState extends State<VhShell> {
+  // Modelo compartido por todas las pestañas.
+  final _m = VhModelo();
+  // Pestaña activa.
+  int _i = 0;
+  // Destinos: ícono y nombre.
+  static const _dest = [
+    (Icons.home_outlined, 'Inicio'),
+    (Icons.pie_chart_outline, 'Cartera'),
+    (Icons.savings_outlined, 'Aporte'),
+    (Icons.warning_amber_outlined, 'Gatillos'),
+    (Icons.manage_search, 'Candidatas'),
+    (Icons.receipt_long_outlined, 'Historial'),
+    (Icons.candlestick_chart_outlined, 'Terminal'),
+  ];
+  // Carga los datos al abrir.
+  @override
+  void initState() { super.initState(); _m.cargar(); }
+  // Libera el modelo al cerrar.
+  @override
+  void dispose() { _m.dispose(); super.dispose(); }
+  // Cambia de pestaña.
+  void _ir(int i) => setState(() => _i = i);
+
+  // Contenido de la pestaña activa.
+  Widget _cuerpo() {
+    // La Terminal no depende del paquete de VH Capital.
+    if (_i == 6) return const HomeScreen();
+    // Escucha los cambios del modelo.
+    return ListenableBuilder(listenable: _m, builder: (c, _) {
+      // Primera carga sin datos: indicador o error.
+      if (_m.d == null) {
+        return Center(child: Padding(padding: const EdgeInsets.all(24), child: _m.cargando
+            ? const CircularProgressIndicator()
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(_m.error ?? 'Sin datos', textAlign: TextAlign.center),
+                const SizedBox(height: 12),
+                FilledButton(onPressed: _m.cargar, child: const Text('Reintentar')),
+              ])));
+      }
+      // Pestañas de VH Capital.
+      switch (_i) {
+        case 0: return VhInicio(_m, _ir);
+        case 1: return VhCartera(_m);
+        case 2: return VhAporte(_m);
+        case 3: return VhGatillos(_m);
+        case 4: return VhCandidatas(_m);
+        default: return VhHistorial(_m);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // En pantallas anchas (Windows) usa riel lateral; en el celular, barra inferior.
+    final ancho = MediaQuery.of(context).size.width >= 900;
+    // Título «VH Capital» con «Capital» en verde.
+    final titulo = Text.rich(TextSpan(children: [
+      const TextSpan(text: 'VH ', style: TextStyle(fontWeight: FontWeight.w800)),
+      TextSpan(text: 'Capital', style: TextStyle(fontWeight: FontWeight.w800, color: hexColor('1FB84C'))),
+    ]), style: const TextStyle(fontSize: 18));
+    return Scaffold(
+      // La Terminal trae su propia barra superior.
+      appBar: _i == 6 ? null : AppBar(title: titulo, actions: [
+        // Recargar desde Supabase.
+        IconButton(tooltip: 'Recargar datos', icon: const Icon(Icons.refresh), onPressed: _m.cargar),
+      ]),
+      // Cuerpo con riel lateral en pantallas anchas.
+      body: ancho
+          ? Row(children: [
+              NavigationRail(
+                backgroundColor: AppColors.bg,
+                selectedIndex: _i,
+                onDestinationSelected: _ir,
+                labelType: NavigationRailLabelType.all,
+                destinations: [for (final d in _dest) NavigationRailDestination(icon: Icon(d.$1), label: Text(d.$2))],
+              ),
+              const VerticalDivider(width: 1),
+              Expanded(child: _cuerpo()),
+            ])
+          : SafeArea(child: _cuerpo()),
+      // Barra inferior en el celular.
+      bottomNavigationBar: ancho
+          ? null
+          : NavigationBar(
+              backgroundColor: const Color(0xFF0E131D),
+              selectedIndex: _i,
+              onDestinationSelected: _ir,
+              labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+              destinations: [for (final d in _dest) NavigationDestination(icon: Icon(d.$1), label: d.$2)],
+            ),
+    );
+  }
+}
+
+/// Decide la pantalla tras el login: admin → app unificada; resto → Terminal.
+class RaizSesion extends StatefulWidget {
+  // Constructor.
+  const RaizSesion({super.key});
+  @override
+  State<RaizSesion> createState() => _RaizSesionState();
+}
+
+class _RaizSesionState extends State<RaizSesion> {
+  // Consulta del rol hecha una sola vez (no se repite en cada refresco de sesión).
+  late final Future<bool> _admin = esAdmin();
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+        // Consulta el rol en profiles.
+        future: _admin,
+        builder: (c, s) {
+          // Mientras consulta, indicador de carga.
+          if (!s.hasData) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          // Admin ve todo; los demás usuarios, solo la Terminal.
+          return s.data! ? const VhShell() : const HomeScreen();
+        },
+      );
+}

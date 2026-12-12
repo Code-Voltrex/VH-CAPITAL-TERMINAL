@@ -1,0 +1,633 @@
+// Pestañas del módulo VH Capital: Inicio, Cartera, Aporte, Gatillos, Candidatas e Historial.
+// Cálculos: exponente para la proyección y temporizador de la pausa de 48 h.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+// Material Design.
+import 'package:flutter/material.dart';
+// Enlaces a Instagram y LinkedIn.
+import 'package:url_launcher/url_launcher.dart';
+// Paleta común.
+import '../theme.dart';
+// Modelo y utilidades del módulo.
+import 'vh_model.dart';
+import 'vh_util.dart';
+
+// Abre un enlace en el navegador del sistema.
+Future<void> _abrir(String url) async {
+  // Si falla, no hace nada (el texto del enlace sigue visible).
+  try { await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication); } catch (_) {}
+}
+
+/// Marca VH Capital (solo arriba): logo, firma, Instagram y LinkedIn.
+class MarcaVH extends StatelessWidget {
+  // Constructor.
+  const MarcaVH({super.key});
+  // Dibuja la franja de marca.
+  @override
+  Widget build(BuildContext context) => Padding(
+        // Margen inferior.
+        padding: const EdgeInsets.only(bottom: 8),
+        // Elementos que bajan de línea si no caben.
+        child: Wrap(spacing: 12, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          // Logo monograma.
+          Image.asset('assets/vh_logo.png', height: 32),
+          // Firma.
+          const Text('VH Capital · Víctor Henríquez', style: TextStyle(color: AppColors.mut, fontSize: 13.5)),
+          // Instagram.
+          InkWell(onTap: () => _abrir('https://www.instagram.com/l_voltrex_l'),
+              child: const Text('Instagram @l_voltrex_l', style: TextStyle(color: Color(0xFF6FB3FF), fontSize: 13.5))),
+          // LinkedIn.
+          InkWell(onTap: () => _abrir('https://www.linkedin.com/in/victorhenriquez94'),
+              child: const Text('LinkedIn /in/victorhenriquez94', style: TextStyle(color: Color(0xFF6FB3FF), fontSize: 13.5))),
+        ]),
+      );
+}
+
+// Etiqueta de RSI con su zona (sobrecompra, preferida, neutral, sobreventa).
+Widget etiquetaRsi(double? r) {
+  // Sin dato: nada.
+  if (r == null) return const SizedBox.shrink();
+  // Zona y tono según tus umbrales.
+  final t = r >= 70 ? ('sobrecompra', Tono.neg) : r < 30 ? ('sobreventa', Tono.inf) : r <= 50 ? ('zona preferida', Tono.pos) : ('neutral', Tono.amb);
+  // Etiqueta.
+  return Etiqueta('RSI ${nf(r, 1)} · ${t.$1}', tono: t.$2);
+}
+
+// Sello de fecha de los datos (arriba de cada pestaña).
+String sello(VhModelo m) {
+  // Fecha de precios del paquete.
+  final f = m.pos.isNotEmpty ? (m.pos.first.s('fecha') ?? '') : '';
+  // AAAA-MM-DD → DD-MM-AAAA.
+  final fd = f.split('-').reversed.join('-');
+  // ¿Eran intradía?
+  final parcial = m.pos.any((p) => p.m['parcial'] == true);
+  // Hora de precios en vivo.
+  final vivo = m.horaVivo == null ? '' : ' · precios en vivo ${m.horaVivo!.hour.toString().padLeft(2, '0')}:${m.horaVivo!.minute.toString().padLeft(2, '0')}';
+  // Texto final.
+  return 'Datos al $fd${parcial ? ' (intradía)' : ' (cierre)'} · Yahoo Finance · generado ${m.d?['generado'] ?? ''}$vivo${m.sinConexion ? ' · sin conexión (copia guardada)' : ''}';
+}
+
+// Envoltura común de cada pestaña: desliza para recargar y ancho máximo cómodo.
+Widget pagina(VhModelo m, List<Widget> hijos) => RefreshIndicator(
+      // Deslizar hacia abajo recarga desde Supabase.
+      onRefresh: m.cargar,
+      // Centra el contenido con ancho máximo en pantallas grandes.
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 980),
+          // Lista desplazable.
+          child: ListView(padding: const EdgeInsets.fromLTRB(14, 12, 14, 24), children: [
+            // Marca arriba.
+            const MarcaVH(),
+            // Sello de fecha.
+            Nota(sello(m)),
+            // Contenido de la pestaña.
+            ...hijos,
+          ]),
+        ),
+      ),
+    );
+
+// ═════════════════════════ INICIO ═════════════════════════
+class VhInicio extends StatefulWidget {
+  // Modelo compartido y acción para ir a otra pestaña.
+  final VhModelo m;
+  final void Function(int) ir;
+  // Constructor.
+  const VhInicio(this.m, this.ir, {super.key});
+  @override
+  State<VhInicio> createState() => _VhInicioState();
+}
+
+class _VhInicioState extends State<VhInicio> {
+  // Temporizador para refrescar la cuenta regresiva de la pausa.
+  Timer? _t;
+  // Ticker elegido para la pausa.
+  String _tkPausa = '';
+  // Arranca el temporizador.
+  @override
+  void initState() { super.initState(); _t = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {})); }
+  // Lo detiene al salir.
+  @override
+  void dispose() { _t?.cancel(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    // Atajo al modelo.
+    final m = widget.m;
+    // Totales.
+    final valor = m.valor, costo = m.costo, pnl = valor - costo;
+    // Peso del motor de IA.
+    final ia = valor == 0 ? 0.0 : m.pos.where((p) => (p.s('factor') ?? '').startsWith('IA')).fold<double>(0, (a, p) => a + p.valor) / valor;
+    // Veredicto de cartera.
+    final n = m.mapa('notas');
+    // Operaciones posteriores al veredicto.
+    final fn = dmy(n['fecha']?.toString());
+    final hist = m.lista('historial');
+    final despues = hist.where((o) => fn != null && (dmy(o['f']) ?? DateTime(2000)).isAfter(fn) && (o['t'] == 'COMPRA' || o['t'] == 'VENTA')).toList();
+    // Disciplina de 30 días.
+    final hoy = dmy(m.d?['hoy']) ?? DateTime.now();
+    final ult30 = hist.where((o) => (o['t'] == 'COMPRA' || o['t'] == 'VENTA') && hoy.difference(dmy(o['f']) ?? DateTime(2000)).inDays <= 30).toList();
+    final inc30 = ult30.where((o) => (o['inc'] ?? '').toString().isNotEmpty).length;
+    // Pares a medias.
+    final impares = m.pos.where((p) => p.acc % 2 != 0).map((p) => p.tk).toList();
+    // Contexto macro y su antigüedad.
+    final ctx = m.mapa('ctx');
+    final dias = toD(ctx['dias']) ?? 0;
+    // Indicadores de mercado.
+    final macro = m.mapa('macro');
+    // Pausa de 48 h guardada.
+    final pausa = m.local('vh_panico') == null ? null : jsonDecode(m.local('vh_panico')!);
+    final restante = pausa == null ? null : const Duration(hours: 48) - DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(pausa['t'] as int));
+
+    // Tarjeta de un indicador de mercado.
+    Widget ind(String k, [int d = 2, String suf = '']) {
+      final x = Map<String, dynamic>.from((macro[k] as Map?) ?? {});
+      if (x.isEmpty) return const SizedBox.shrink();
+      return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Nota(k),
+        Text('${nf(toD(x['px']), d)}$suf', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+        Text('${pct(toD(x['ch']), 2)} en el día', style: TextStyle(color: colorDe(toD(x['ch'])), fontSize: 12)),
+        Spark(((x['spark'] as List?) ?? []).map((e) => toD(e) ?? 0).toList(), color: const Color(0xFF6FB3FF), alto: 32),
+      ]));
+    }
+
+    return pagina(m, [
+      // ── Resumen ──
+      const Titulo('Resumen'),
+      Grilla([
+        Panel(child: Dato('Acciones (valor de mercado)', usd(valor, 0))),
+        Panel(child: Dato('Ganancia no realizada', '${usd(pnl, 0)} (${pct(costo == 0 ? null : pnl / costo)})', color: colorDe(pnl))),
+        Panel(child: Dato('Efectivo [E] · confírmalo con la Billetera', usd(m.efectivo, 0))),
+        Panel(child: Dato('Motor de IA (referencia 70%)', '${nf(ia * 100, 0)}%', color: ia > .7 ? AppColors.warn : null)),
+      ]),
+      Nota('${m.pos.length} de ${toD(m.d?['max_pos'])?.toInt() ?? 10} posiciones · ${m.d?['fuente_pos'] ?? ''}'),
+      // ── Veredicto ──
+      const Titulo('Veredicto de cartera'),
+      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [Etiqueta('${n['ver'] ?? '—'}', tono: tonoVeredicto(n['ver']?.toString())), const SizedBox(width: 8),
+          Expanded(child: Nota('confianza ${n['conf'] ?? '—'} · del ${n['fecha'] ?? '—'}'))]),
+        if (despues.isNotEmpty) Aviso('Este veredicto es anterior a ${despues.length} operaciones (la última, el ${m.d?['ult_op']}). La cartera cambió: pide un análisis de cartera nuevo antes de usar este plan.', color: AppColors.down),
+        const SizedBox(height: 6),
+        Text('${n['rec'] ?? ''}', style: const TextStyle(fontSize: 13)),
+        ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Datos del veredicto', style: TextStyle(fontSize: 13, color: Color(0xFF6FB3FF))),
+            children: [Text('${n['motivo'] ?? ''}', style: const TextStyle(fontSize: 13, color: AppColors.mut))]),
+      ])),
+      // ── Avisos ──
+      if (impares.isNotEmpty) Aviso('Par a medias en ${impares.join(', ')}: el próximo aporte va primero a cerrarlo.'),
+      if (dias > 7) Aviso('El contexto de Fed y geopolítica tiene ${dias.toInt()} días (vence a los 7): se renueva con el próximo ranking o análisis.'),
+      if (ult30.isNotEmpty) Aviso('Disciplina de los últimos 30 días: ${ult30.length} compras y ventas, $inc30 fuera del método (${nf(inc30 / ult30.length * 100, 0)}%). Detalle en Historial.'),
+      // ── Mercado ──
+      const Titulo('Mercado y macro'),
+      Grilla([ind('S&P 500', 0), ind('Nasdaq Composite', 0), ind('VIX'), ind('DXY'), ind('Bono EE.UU. 10 años', 2, '%'), ind('USD/CLP', 1)]),
+      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Expanded(child: Text('Fed, inflación y crédito', style: TextStyle(fontWeight: FontWeight.w800))), Etiqueta('al ${ctx['fecha']}', tono: dias > 7 ? Tono.amb : Tono.inf)]),
+        const SizedBox(height: 6),
+        Text('Fed y tasas. ${ctx['fed'] ?? ''}', style: const TextStyle(fontSize: 13)),
+        const SizedBox(height: 6),
+        Text('Inflación. ${ctx['inflacion'] ?? ''}', style: const TextStyle(fontSize: 13)),
+        const SizedBox(height: 6),
+        Text('Spreads de crédito. ${ctx['spread'] ?? ''}', style: const TextStyle(fontSize: 13)),
+      ])),
+      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Expanded(child: Text('Geopolítica', style: TextStyle(fontWeight: FontWeight.w800))), Etiqueta('al ${ctx['fecha']}', tono: dias > 7 ? Tono.amb : Tono.inf)]),
+        const SizedBox(height: 6),
+        Text('${ctx['geopolitica'] ?? ''}', style: const TextStyle(fontSize: 13)),
+        ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Fuentes', style: TextStyle(fontSize: 13, color: Color(0xFF6FB3FF))),
+            children: [Text('${ctx['fuentes_macro'] ?? ''}', style: const TextStyle(fontSize: 12.5, color: AppColors.mut))]),
+      ])),
+      // ── Pausa de 48 h ──
+      const Titulo('¿Quieres vender por miedo?'),
+      Panel(child: restante != null && !restante.isNegative
+          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Aviso('Pausa de 48 horas activa${(pausa['tk'] ?? '') != '' ? ' para ${pausa['tk']}' : ''}: faltan ${restante.inHours} h ${restante.inMinutes % 60} min. Revisa los gatillos de la posición, no el precio.', color: AppColors.down),
+              Wrap(spacing: 8, children: [
+                OutlinedButton(onPressed: () => m.guardarLocal('vh_panico', null), child: const Text('Terminar la pausa')),
+                FilledButton(onPressed: () => widget.ir(3), child: const Text('Ver gatillos')),
+              ]),
+            ])
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Ante pánico se esperan 48 horas y se revisan los gatillos. Marca la pausa y la app cuenta el tiempo.', style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: DropdownButtonFormField<String>(value: _tkPausa,
+                    items: [const DropdownMenuItem(value: '', child: Text('Toda la cartera')), ...m.pos.map((p) => DropdownMenuItem(value: p.tk, child: Text(p.tk)))],
+                    onChanged: (v) => setState(() => _tkPausa = v ?? ''))),
+                const SizedBox(width: 8),
+                FilledButton(onPressed: () => m.guardarLocal('vh_panico', jsonEncode({'t': DateTime.now().millisecondsSinceEpoch, 'tk': _tkPausa})), child: const Text('Iniciar 48 h')),
+              ]),
+            ])),
+      const SizedBox(height: 10),
+      Nota('Hechos con fuente y fecha; [E] = estimación. Para actualizar los datos, pide en el chat «actualiza la app» y luego desliza hacia abajo.'),
+    ]);
+  }
+}
+
+// ═════════════════════════ CARTERA ═════════════════════════
+class VhCartera extends StatelessWidget {
+  // Modelo compartido.
+  final VhModelo m;
+  // Constructor.
+  const VhCartera(this.m, {super.key});
+  // Colores para las barras de sector.
+  static const _pal = [Color(0xFF6FB3FF), Color(0xFFE3B341), Color(0xFF3FB950), Color(0xFFC724B1), Color(0xFF00BCD4), Color(0xFFF85149)];
+
+  @override
+  Widget build(BuildContext context) {
+    // Valor total.
+    final v = m.valor;
+    // Peso por sector (informativo).
+    final sec = <String, double>{};
+    for (final p in m.pos) { sec[p.s('sec') ?? 'Sin sector'] = (sec[p.s('sec') ?? 'Sin sector'] ?? 0) + p.valor; }
+    final secs = sec.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    return pagina(m, [
+      // Botón de precios en vivo.
+      Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
+        FilledButton.icon(onPressed: m.cargando ? null : m.preciosEnVivo, icon: const Icon(Icons.bolt, size: 18), label: const Text('Precios en vivo')),
+        const SizedBox(width: 10),
+        const Expanded(child: Nota('Actualiza precio, valor y ganancia con Yahoo ahora. El técnico (RSI, medias) queda el del paquete.')),
+      ])),
+      const Titulo('Pesos'),
+      Panel(child: Wrap(spacing: 18, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        // Dona de pesos por posición.
+        Dona(m.pos.map((p) => p.valor).toList(), m.pos.map((p) => p.color).toList()),
+        // Leyenda.
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: m.pos.map((p) => Padding(padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 10, height: 10, color: p.color), const SizedBox(width: 6), Text('${p.tk} ${nf(v == 0 ? 0 : p.valor / v * 100, 1)}%', style: const TextStyle(fontSize: 13))]))).toList()),
+        // Barras por sector.
+        SizedBox(width: 300, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Nota('Por sector (informativo, sin topes)'),
+          for (var i = 0; i < secs.length; i++) ...[
+            Row(children: [Expanded(child: Text(secs[i].key, style: const TextStyle(fontSize: 13))), Text('${nf(secs[i].value / v * 100, 1)}%', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))]),
+            Padding(padding: const EdgeInsets.only(top: 3, bottom: 8), child: ClipRRect(borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(value: secs[i].value / v, minHeight: 8, backgroundColor: AppColors.head, color: _pal[i % _pal.length]))),
+          ],
+        ])),
+      ])),
+      const Titulo('Posiciones'),
+      Nota('Costos y cantidades: ${m.d?['fuente_pos'] ?? ''}. Valor esperado: DCF del método. Línea punteada del gráfico = tu costo.'),
+      // Una tarjeta por posición.
+      ...m.pos.map((p) {
+        // Caída desde el máximo de 52 semanas.
+        final h52 = p.n('h52'), dd = h52 == null ? null : p.px / h52 - 1;
+        // Posición frente a las medias.
+        String media(String k) { final x = p.n(k); return x == null ? '—' : '${p.px > x ? 'sobre' : 'bajo'} ${usd(x, 0)}'; }
+        return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text.rich(TextSpan(children: [
+              TextSpan(text: p.tk, style: TextStyle(color: p.color, fontWeight: FontWeight.w800, fontSize: 17)),
+              TextSpan(text: '  ${p.e} · ${p.s('sec') ?? ''}', style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
+            ]))),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(usd(p.px), style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text('${pct(p.ch, 2)} hoy', style: TextStyle(color: colorDe(p.ch), fontSize: 12)),
+            ]),
+          ]),
+          Spark(p.spark, color: p.color, ref: p.costo),
+          const SizedBox(height: 8),
+          Grilla([
+            Dato('Acciones · costo', '${p.acc.toInt()} a ${usd(p.costo)}${p.acc % 2 != 0 ? ' · par a medias' : ''}'),
+            Dato('Valor · peso', '${usd(p.valor, 0)} · ${nf(m.valor == 0 ? 0 : p.valor / m.valor * 100, 1)}%'),
+            Dato('Ganancia', '${usd(p.pnl, 0)} (${pct(p.pnlPct)})', color: colorDe(p.pnl)),
+            Dato('Valor esperado DCF', '${usd(p.ve)} · ${p.s('ve_fecha') ?? 'sin DCF'}'),
+            Dato('Descuento vs VE', pct(p.desc), color: colorDe(p.desc)),
+            Dato('Venta 1 (×1,35) · 2 (×1,55)', '${usd(p.venta1, 0)} · ${usd(p.venta2, 0)}'),
+            Dato('Media 50 · 200 días', '${media('sma50')} · ${media('sma200')}'),
+            Dato('Desde máx. 52 sem.', '${pct(dd)} · mín. ${usd(p.n('l52'), 0)}', color: colorDe(dd)),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            etiquetaRsi(p.n('rsi')),
+            Etiqueta('Vol. ${nf(p.n('vrel'), 2)}× prom. 50${p.m['vparcial'] == true ? ' (parcial)' : ''}'),
+            Etiqueta('ATR ${usd(p.n('atr'))}'),
+            if (p.s('obv') != null) Etiqueta('OBV: divergencia ${p.s('obv')}', tono: (p.s('obv') ?? '').contains('alcista') ? Tono.pos : Tono.amb),
+            Etiqueta(p.s('factor') ?? ''),
+          ]),
+        ]));
+      }),
+      const Nota('Los precios de venta no son alertas: antes de vender se recalcula el DCF del día y se exige RSI ≥ 70 o fase 3 de Weinstein, más la ficha ética.'),
+    ]);
+  }
+}
+
+// ═════════════════════════ APORTE ═════════════════════════
+class VhAporte extends StatefulWidget {
+  // Modelo compartido.
+  final VhModelo m;
+  // Constructor.
+  const VhAporte(this.m, {super.key});
+  @override
+  State<VhAporte> createState() => _VhAporteState();
+}
+
+class _VhAporteState extends State<VhAporte> {
+  // Campos de CLP y dólar.
+  late final TextEditingController _clp, _dol;
+  // ¿Sumar el efectivo?
+  bool _ef = false;
+  // Tasa elegida para la proyección.
+  int _tasa = 12;
+  // Inicializa con tu aporte ideal (o el último usado) y el dólar del paquete.
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.m;
+    _clp = TextEditingController(text: m.local('vh_clp') ?? '${toD(m.d?['aporte_clp'])?.toInt() ?? 400000}');
+    _dol = TextEditingController(text: (toD(m.d?['dolar']) ?? 1000).toStringAsFixed(2));
+    _tasa = int.tryParse(m.local('vh_tasa') ?? '') ?? 12;
+  }
+  @override
+  void dispose() { _clp.dispose(); _dol.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.m;
+    // Comisión de la compra de dólares (0,49%).
+    final com = toD(m.d?['comision']) ?? 0.0049;
+    // CLP y dólar ingresados.
+    final clp = double.tryParse(_clp.text.replaceAll('.', '').replaceAll(',', '.')) ?? 0;
+    final dol = double.tryParse(_dol.text.replaceAll(',', '.')) ?? 1;
+    // Dólares del aporte y monto invertible.
+    final mes = dol <= 0 ? 0.0 : clp / dol / (1 + com);
+    final inv = mes + (_ef ? m.efectivo : 0);
+    // Ranking y Top 10 para estado del filtro y descuento.
+    final rk = {for (final r in m.lista('ranking')) r['tk']: r};
+    final top = {for (final r in m.lista('top10')) r['tk']: r};
+    final maxPos = toD(m.d?['max_pos'])?.toInt() ?? 10;
+    // Candidatos en el orden de tus reglas: par a medias → refuerzos → nuevas.
+    final cand = <Map<String, dynamic>>[];
+    final ya = <String>{};
+    for (final p in m.pos.where((p) => p.acc % 2 != 0)) { cand.add({'tk': p.tk, 'e': p.e, 'px': p.px, 'tipo': 'Cerrar el par', 'n': 1, 'c': p.color}); ya.add(p.tk); }
+    for (final p in m.pos) { if (ya.add(p.tk)) cand.add({'tk': p.tk, 'e': p.e, 'px': p.px, 'tipo': 'Refuerzo', 'n': 2, 'c': p.color}); }
+    for (final t in m.lista('top10')) {
+      if (toD(t['px']) != null && ya.add(t['tk'])) {
+        cand.add({'tk': t['tk'], 'e': t['e'], 'px': toD(t['px']), 'tipo': m.pos.length >= maxPos ? 'Nueva (sin cupo)' : 'Nueva (solo si es joya oculta)', 'n': 2, 'c': hexColor(t['color'])});
+      }
+    }
+    // Proyección a 20 años con la tasa elegida.
+    final r = math.pow(1 + _tasa / 100, 1 / 12) - 1;
+    var val = m.valor + m.efectivo, aportado = val;
+    final serie = <double>[val];
+    for (var i = 1; i <= 240; i++) { val = val * (1 + r) + mes; aportado += mes; if (i % 12 == 0) serie.add(val); }
+
+    return pagina(m, [
+      const Titulo('Aporte del mes'),
+      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Grilla([
+          TextField(controller: _clp, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Aporte en CLP'),
+              onChanged: (v) { m.guardarLocal('vh_clp', v); setState(() {}); }),
+          TextField(controller: _dol, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Dólar (USD/CLP)'),
+              onChanged: (_) => setState(() {})),
+        ]),
+        SwitchListTile(contentPadding: EdgeInsets.zero, value: _ef, onChanged: (v) => setState(() => _ef = v),
+            title: Text('Sumar efectivo [E] de ${usd(m.efectivo, 0)}', style: const TextStyle(fontSize: 13.5))),
+        Grilla([
+          Dato('Dólares del aporte', usd(mes)),
+          Dato('Invertible este mes', usd(inv)),
+          Dato('Comisión (0,49%)', usd(dol <= 0 ? null : clp / dol - mes)),
+          Dato('Cupo libre', '${maxPos - m.pos.length} de $maxPos'),
+        ]),
+        const SizedBox(height: 6),
+        const Nota('Invertible = CLP ÷ dólar ÷ 1,0049. La comisión se cobra solo al comprar dólares; comprar o vender acciones no tiene costo.'),
+      ])),
+      const Titulo('¿Qué alcanza este mes?'),
+      Nota('El monto no decide qué comprar, solo cuándo. Estado y descuento: ranking del ${m.d?['corte_rk'] ?? ''}.'),
+      ...cand.map((x) {
+        // Precio, costo del objetivo (1 acción para cerrar par, 2 para un par).
+        final px = x['px'] as double, costo = (x['n'] as int) * px;
+        final t = top[x['tk']] ?? {}, rr = rk[x['tk']] ?? {};
+        // Qué alcanza.
+        String est; Color col;
+        if (inv >= costo) { final k = (inv / (2 * px)).floor(); est = x['n'] == 1 ? 'Alcanza: 1 acción (cierra el par)' : 'Alcanza: $k par${k > 1 ? 'es' : ''} (${usd(k * 2 * px, 0)})'; col = AppColors.up; }
+        else if (inv >= px) { final f = mes <= 0 ? 0 : ((costo - inv) / mes).ceil(); est = '1 acción este mes; el par se completa en $f mes${f == 1 ? '' : 'es'} más'; col = AppColors.warn; }
+        else { final f = mes <= 0 ? 0 : (costo / mes).ceil(); est = 'Un par requiere $f meses de aporte'; col = AppColors.down; }
+        // Estado del filtro.
+        final q = rr['q'] as List?;
+        final filtro = t['filtro'] ?? (q != null ? 'Calza ${q[0]} · Negocio ${q[1]} · Precio ${q[2]} · Momento ${q[3]}' : 'sin ranking');
+        final desc = toD(t['desc'] ?? rr['desc']);
+        final ver = (t['ver'] ?? rr['ver'])?.toString();
+        return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text.rich(TextSpan(children: [
+              TextSpan(text: '${x['tk']}', style: TextStyle(color: x['c'] as Color, fontWeight: FontWeight.w800, fontSize: 16)),
+              TextSpan(text: '  ${x['e']}', style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
+            ]))),
+            Etiqueta('${x['tipo']}', tono: x['tipo'] == 'Cerrar el par' ? Tono.amb : '${x['tipo']}'.startsWith('Nueva') ? Tono.inf : Tono.pos),
+          ]),
+          const SizedBox(height: 6),
+          Grilla([Dato('Precio · par', '${usd(px)} · ${usd(2 * px, 0)}'), Dato('Descuento vs VE', pct(desc), color: colorDe(desc))]),
+          const SizedBox(height: 4),
+          Row(children: [Expanded(child: Nota('$filtro')), if (ver != null) Etiqueta(ver, tono: tonoVeredicto(ver))]),
+          const SizedBox(height: 4),
+          Text(est, style: TextStyle(color: col, fontSize: 13, fontWeight: FontWeight.w600)),
+        ]));
+      }),
+      const Aviso('Antes de ejecutar cualquier compra: DCF del método con precio del día (más el escenario sin prima país) y ficha ética completa. Pídelo en el chat con el ticker.'),
+      const Titulo('Proyección a 20 años [E]'),
+      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Nota('Retorno anual supuesto'),
+        Wrap(spacing: 6, children: [6, 9, 12, 15, 18, 21, 24, 27, 30].map((t) => ChoiceChip(label: Text('$t%'), selected: t == _tasa,
+            onSelected: (_) { setState(() => _tasa = t); m.guardarLocal('vh_tasa', '$t'); })).toList()),
+        const SizedBox(height: 8),
+        Spark(serie, color: const Color(0xFF1FB84C), alto: 130),
+        const SizedBox(height: 8),
+        Grilla([for (final y in [5, 10, 15, 20]) Dato('Año $y', usd(serie[y], 0))]),
+        const SizedBox(height: 6),
+        Nota('Parte de ${usd(m.valor + m.efectivo, 0)} (acciones + efectivo [E]) y suma ${usd(mes, 0)} al mes. Aportado en total: ${usd(aportado, 0)}. Sin impuestos ni inflación: no es un pronóstico.'),
+      ])),
+    ]);
+  }
+}
+
+// ═════════════════════════ GATILLOS ═════════════════════════
+class VhGatillos extends StatelessWidget {
+  // Modelo compartido.
+  final VhModelo m;
+  // Constructor.
+  const VhGatillos(this.m, {super.key});
+
+  // Tarjeta de una ficha del Diario.
+  Widget _ficha(Map<String, dynamic> f, bool abierta) {
+    // Gatillos de la tesis.
+    final g = ((f['g'] as List?) ?? []).map((e) => '$e'.replaceFirst(RegExp(r'^G\d\s*·\s*'), '')).toList();
+    // Cuántos marcaste en este dispositivo.
+    final marcados = [for (var i = 0; i < g.length; i++) if (m.local('vh_g_${f['tk']}_$i') != null) i].length;
+    // Color de marca.
+    final pos = m.pos.where((p) => p.tk == f['tk']);
+    final color = pos.isEmpty ? const Color(0xFF6FB3FF) : pos.first.color;
+    return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text.rich(TextSpan(children: [
+          TextSpan(text: '${f['tk']}', style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 17)),
+          TextSpan(text: '  ${f['e']}', style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
+        ]))),
+        abierta ? Etiqueta(marcados > 0 ? '$marcados marcado${marcados > 1 ? 's' : ''}' : 'gatillos intactos', tono: marcados > 0 ? Tono.neg : Tono.pos) : const Etiqueta('propuesta'),
+      ]),
+      const SizedBox(height: 6),
+      Text('Tesis. ${f['tesis'] ?? ''}', style: const TextStyle(fontSize: 13)),
+      if (abierta && marcados > 0) Aviso('Gatillo marcado: la posición queda en revisión (el par no se completa). Para vender: motivo anotado en el Diario y ficha ética de venta. Pide en el chat «revisa ${f['tk']}».', color: AppColors.down),
+      for (var i = 0; i < g.length; i++)
+        abierta
+            ? CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading, activeColor: AppColors.down,
+                value: m.local('vh_g_${f['tk']}_$i') != null,
+                onChanged: (v) => m.guardarLocal('vh_g_${f['tk']}_$i', v == true ? '${m.d?['hoy']}' : null),
+                title: Text('G${i + 1}. ${g[i]}${m.local('vh_g_${f['tk']}_$i') != null ? '  (marcado ${m.local('vh_g_${f['tk']}_$i')})' : ''}', style: const TextStyle(fontSize: 13)))
+            : Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text('G${i + 1}. ${g[i]}', style: const TextStyle(fontSize: 13))),
+      ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Qué NO la invalida · última revisión · plan de salida', style: TextStyle(fontSize: 13, color: Color(0xFF6FB3FF))), children: [
+        Text('No la invalida: ${f['no'] ?? '—'}', style: const TextStyle(fontSize: 12.5, color: AppColors.mut)),
+        if (f['rev'] != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Última revisión: ${f['rev']}', style: const TextStyle(fontSize: 12.5, color: AppColors.mut))),
+        if (f['plan'] != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Plan de salida: ${f['plan']}', style: const TextStyle(fontSize: 12.5, color: AppColors.mut))),
+      ]),
+    ]));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Fichas abiertas y propuestas.
+    final fichas = m.lista('fichas');
+    final ab = fichas.where((f) => f['estado'] == 'ABIERTA').toList();
+    final pr = fichas.where((f) => f['estado'] != 'ABIERTA').toList();
+    return pagina(m, [
+      const Titulo('Gatillos de tus posiciones'),
+      const Nota('Cada posición se revisa contra sus gatillos (hechos del negocio), no contra el precio. Marca un gatillo solo cuando tengas el hecho con fuente; la marca queda en este dispositivo.'),
+      ...ab.map((f) => _ficha(f, true)),
+      if (pr.isNotEmpty) const Titulo('Propuestas aún sin comprar'),
+      ...pr.map((f) => _ficha(f, false)),
+    ]);
+  }
+}
+
+// ═════════════════════════ CANDIDATAS ═════════════════════════
+class VhCandidatas extends StatefulWidget {
+  // Modelo compartido.
+  final VhModelo m;
+  // Constructor.
+  const VhCandidatas(this.m, {super.key});
+  @override
+  State<VhCandidatas> createState() => _VhCandidatasState();
+}
+
+class _VhCandidatasState extends State<VhCandidatas> {
+  // Filtro de veredicto, búsqueda y cuántas filas mostrar.
+  String _ver = 'TODAS', _q = '';
+  int _lim = 40;
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.m;
+    final rk = m.lista('ranking');
+    // Filtra por veredicto y texto.
+    final lista = rk.where((r) => (_ver == 'TODAS' || r['ver'] == _ver) && (_q.isEmpty || '${r['tk']} ${r['e']}'.toLowerCase().contains(_q))).toList();
+    return pagina(m, [
+      const Titulo('Top 10 para comprar'),
+      Nota('${m.d?['tit_top'] ?? ''}. Precio y RSI de hoy; filtro y valor esperado del ranking.'),
+      ...m.lista('top10').map((t) => Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text.rich(TextSpan(children: [
+                TextSpan(text: '#${t['n']}  ', style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
+                TextSpan(text: '${t['tk']}', style: TextStyle(color: hexColor(t['color']), fontWeight: FontWeight.w800, fontSize: 16)),
+                TextSpan(text: '  ${t['e']}', style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
+              ]))),
+              Etiqueta('${t['ver']}', tono: tonoVeredicto('${t['ver']}')),
+            ]),
+            Spark(((t['spark'] as List?) ?? []).map((e) => toD(e) ?? 0).toList(), color: hexColor(t['color']), alto: 40),
+            Grilla([Dato('Precio', usd(toD(t['px']))), Dato('Valor esperado', usd(toD(t['ve']))), Dato('Descuento', pct(toD(t['desc'])), color: colorDe(toD(t['desc'])))]),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              etiquetaRsi(toD(t['rsi'])),
+              Etiqueta('Vol. ${nf(toD(t['vrel']), 2)}×'),
+              Etiqueta('${t['sec']}'),
+              Etiqueta(t['cart'] == 'no' ? 'no la tienes' : 'en cartera', tono: t['cart'] == 'no' ? Tono.inf : Tono.pos),
+            ]),
+            const SizedBox(height: 4),
+            Nota('${t['filtro']} · técnico: ${t['tec']}'),
+          ]))),
+      Titulo('Ranking completo (${rk.length} activos analizados)'),
+      TextField(decoration: const InputDecoration(hintText: 'Buscar ticker o empresa', prefixIcon: Icon(Icons.search)),
+          onChanged: (v) => setState(() { _q = v.trim().toLowerCase(); _lim = 40; })),
+      const SizedBox(height: 8),
+      Wrap(spacing: 6, runSpacing: 6, children: ['TODAS', 'COMPRAR', 'ACUMULAR', 'MANTENER', 'VIGILAR', 'EVITAR', 'VENDER'].map((v) => ChoiceChip(
+          label: Text('${v == 'TODAS' ? 'Todas' : v[0] + v.substring(1).toLowerCase()} (${v == 'TODAS' ? rk.length : rk.where((r) => r['ver'] == v).length})'),
+          selected: _ver == v, onSelected: (_) => setState(() { _ver = v; _lim = 40; }))).toList()),
+      Panel(child: Column(children: [
+        if (lista.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Nota('Sin resultados')),
+        ...lista.take(_lim).map((r) => Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 34, child: Nota('${r['n']}')),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text.rich(TextSpan(children: [TextSpan(text: '${r['tk']}', style: const TextStyle(fontWeight: FontWeight.w800)), TextSpan(text: '  ${r['e']}', style: const TextStyle(color: AppColors.mut, fontSize: 12.5))])),
+                Nota('${r['tipo']} · aprueba ${pct(toD(r['ap']), 0, false)} · ${usd(toD(r['px']))} → ${usd(toD(r['ve']), 0)}'),
+              ])),
+              SizedBox(width: 58, child: Text(pct(toD(r['desc']), 0), textAlign: TextAlign.right, style: TextStyle(color: colorDe(toD(r['desc'])), fontSize: 13))),
+              const SizedBox(width: 8),
+              if (r['ver'] != null) Etiqueta('${r['ver']}', tono: tonoVeredicto('${r['ver']}')),
+            ]))),
+        if (lista.length > _lim) TextButton(onPressed: () => setState(() => _lim += 40), child: Text('Ver ${math.min(40, lista.length - _lim)} más')),
+      ])),
+      Nota('Ranking del ${m.d?['corte_rk'] ?? ''} (precios de ese corte). Para rehacerlo con datos de hoy, pide «actualiza el ranking». Para analizar cualquier ticker en vivo, usa la pestaña Terminal.'),
+    ]);
+  }
+}
+
+// ═════════════════════════ HISTORIAL ═════════════════════════
+class VhHistorial extends StatefulWidget {
+  // Modelo compartido.
+  final VhModelo m;
+  // Constructor.
+  const VhHistorial(this.m, {super.key});
+  @override
+  State<VhHistorial> createState() => _VhHistorialState();
+}
+
+class _VhHistorialState extends State<VhHistorial> {
+  // Filtro activo.
+  String _f = 'todas';
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.m;
+    // Operaciones sin los saldos iniciales.
+    final h = m.lista('historial').where((o) => o['t'] != 'SALDO').toList();
+    final cv = h.where((o) => o['t'] == 'COMPRA' || o['t'] == 'VENTA').toList();
+    final inc = cv.where((o) => '${o['inc'] ?? ''}'.isNotEmpty).length;
+    // Conteo por mes (orden cronológico).
+    final porMes = <String, List<int>>{};
+    for (final o in cv) { final k = '${o['mes']}'; porMes.putIfAbsent(k, () => [0, 0]); porMes[k]![0]++; if ('${o['inc'] ?? ''}'.isNotEmpty) porMes[k]![1]++; }
+    final meses = porMes.keys.toList()..sort((a, b) => (a.substring(3) + a.substring(0, 2)).compareTo(b.substring(3) + b.substring(0, 2)));
+    final mx = porMes.values.fold<int>(1, (a, b) => math.max(a, b[0]));
+    // Filtra la lista.
+    final lista = h.where((o) => _f == 'todas' || (_f == 'inc' ? '${o['inc'] ?? ''}'.isNotEmpty : o['t'] == _f)).toList();
+    return pagina(m, [
+      const Titulo('Disciplina del método'),
+      Grilla([Panel(child: Dato('Compras y ventas', '${cv.length}')), Panel(child: Dato('Fuera del método', '$inc (${nf(cv.isEmpty ? 0 : inc / cv.length * 100, 0)}%)', color: AppColors.down))]),
+      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Nota('Operaciones por mes (verde = dentro del método · rojo = fuera)'),
+        const SizedBox(height: 6),
+        ...meses.map((k) => Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [
+              SizedBox(width: 64, child: Text(k, style: const TextStyle(fontSize: 12.5))),
+              Expanded(child: LayoutBuilder(builder: (c, cons) => Row(children: [
+                    Container(width: cons.maxWidth * (porMes[k]![0] - porMes[k]![1]) / mx, height: 10, color: AppColors.up),
+                    Container(width: cons.maxWidth * porMes[k]![1] / mx, height: 10, color: AppColors.down),
+                  ]))),
+              SizedBox(width: 50, child: Text('${porMes[k]![1]}/${porMes[k]![0]}', textAlign: TextAlign.right, style: const TextStyle(fontSize: 12.5))),
+            ]))),
+      ])),
+      const Titulo('Operaciones'),
+      Wrap(spacing: 6, runSpacing: 6, children: const [['todas', 'Todas'], ['COMPRA', 'Compras'], ['VENTA', 'Ventas'], ['DIVIDENDO', 'Dividendos'], ['inc', 'Fuera del método']]
+          .map((x) => ChoiceChip(label: Text(x[1]), selected: _f == x[0], onSelected: (_) => setState(() => _f = x[0]))).toList()),
+      Panel(child: Column(children: lista.map((o) => ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Row(children: [
+              Etiqueta('${o['t']}'.toLowerCase(), tono: o['t'] == 'COMPRA' ? Tono.pos : o['t'] == 'VENTA' ? Tono.neg : Tono.inf),
+              const SizedBox(width: 8),
+              Expanded(child: Text('${o['tk'] ?? '—'}  ${o['d'] ?? ''}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700))),
+              Nota('${o['f']}'),
+            ]),
+            subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${toD(o['n']) != null ? '${nf(toD(o['n']), 0)} × ${usd(toD(o['p']))} = ' : ''}${usd(toD(o['m']))}', style: TextStyle(color: colorDe(toD(o['m'])), fontSize: 13)),
+              if ('${o['inc'] ?? ''}'.isNotEmpty) Text('Fuera del método: ${o['inc']}', style: const TextStyle(color: AppColors.down, fontSize: 12.5)),
+            ]),
+            children: [Text('${o['nota'] ?? ''}', style: const TextStyle(fontSize: 12.5, color: AppColors.mut))],
+          )).toList())),
+      const Nota('Fuente: DCA Journal/operaciones.csv (comprobantes del bróker).'),
+    ]);
+  }
+}

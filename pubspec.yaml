@@ -1,0 +1,62 @@
+# Nombre interno del paquete (debe ser en minúsculas y con guiones bajos).
+name: alergico_al_negativo
+# Descripción corta del proyecto (aparece en pub y en herramientas).
+description: VH Capital Terminal — app unificada (VH Capital + Terminal Alérgico al Negativo) para Android, Windows, iOS y Web.
+# Evita publicar por error este paquete en pub.dev.
+publish_to: "none"
+# Versión de la app (visible) + número de build (interno).
+version: 2.0.0+2
+
+# Restringe las versiones de Dart/Flutter compatibles.
+environment:
+  # Requiere Dart 3.3 o superior, pero por debajo de 4.0.
+  sdk: ">=3.3.0 <4.0.0"
+
+# Dependencias que la app necesita en tiempo de ejecución.
+dependencies:
+  # SDK de Flutter (obligatorio en toda app Flutter).
+  flutter:
+    sdk: flutter
+  # Cliente de Supabase para Flutter: Auth + base de datos (el "Back" del diagrama).
+  supabase_flutter: ^2.5.6
+  # Cliente HTTP para llamar a la API/proxy (la caja "API" del diagrama).
+  http: ^1.2.2
+  # Guarda el historial de búsqueda en el dispositivo (clave-valor local).
+  shared_preferences: ^2.3.2
+  # Carga variables de entorno desde el archivo .env (los secretos de config).
+  flutter_dotenv: ^5.1.0
+  # Formatea números y fechas (miles, decimales) de forma localizada.
+  intl: ^0.19.0
+  # Abre enlaces (Instagram, LinkedIn) en el navegador del sistema.
+  url_launcher: ^6.3.0
+  # Íconos estilo iOS (Cupertino), usados por Material en algunas plataformas.
+  cupertino_icons: ^1.0.8
+
+# Dependencias solo para desarrollo (no van en la app final).
+dev_dependencies:
+  # Genera el ícono de la app (Android y Windows) desde el logo VH Capital.
+  flutter_launcher_icons: ^0.14.1
+  # Reglas de estilo/lint recomendadas para Flutter.
+  flutter_lints: ^4.0.0
+
+# Configuración específica de Flutter (assets, fuentes, etc.).
+flutter:
+  # Habilita los íconos Material Design.
+  uses-material-design: true
+  # Lista de archivos empaquetados con la app; incluimos el .env de configuración.
+  assets:
+    # El archivo .env se carga al iniciar para leer la config (URLs y claves públicas).
+    - .env
+    # Logo VH Capital (marca arriba de cada pestaña).
+    - assets/vh_logo.png
+
+# Ícono de la app: logo VH Capital (se aplica con: dart run flutter_launcher_icons).
+flutter_launcher_icons:
+  android: true
+  image_path: assets/vh_icono.png
+  adaptive_icon_background: "#0B0E14"
+  adaptive_icon_foreground: assets/vh_icono_fg.png
+  windows:
+    generate: true
+    image_path: assets/vh_icono.png
+    icon_size: 256

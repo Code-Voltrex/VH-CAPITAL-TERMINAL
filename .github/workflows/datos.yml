@@ -1,0 +1,25 @@
+# Sube a Supabase el paquete de datos de VH Capital cuando cambia «datos/app vh datos.json».
+name: Subir datos
+
+on:
+  push:
+    branches: [main]
+    paths: ["datos/**"]
+  workflow_dispatch:
+
+jobs:
+  subir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Subir a Supabase (función vh_subir)
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          cfg = json.load(open("config/supabase_vh.json", encoding="utf-8"))
+          datos = json.load(open("datos/app vh datos.json", encoding="utf-8"))
+          body = json.dumps({"p_token": cfg["token"], "p_data": datos}).encode()
+          req = urllib.request.Request(cfg["url"] + "/rest/v1/rpc/vh_subir", data=body, method="POST",
+                                       headers={"apikey": cfg["anon"], "Content-Type": "application/json"})
+          print("Subido a Supabase:", urllib.request.urlopen(req, timeout=60).read().decode())
+          PY
