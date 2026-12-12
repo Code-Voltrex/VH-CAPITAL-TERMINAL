@@ -25,7 +25,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - name: Generar la carpeta de Android
-        run: flutter create --platforms=android --org cl.vhcapital --project-name alergico_al_negativo .
+        run: |
+          flutter create --platforms=android --org cl.vhcapital --project-name alergico_al_negativo .
+          rm -rf test
       - name: Nombre, permisos y enlaces de la app
         run: |
           M=android/app/src/main/AndroidManifest.xml
@@ -52,10 +54,18 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with: { channel: stable, cache: true }
+      # La imagen nueva de Windows no trae «unzip» (lo necesita flutter-action): se instala Flutter con git.
+      - name: Instalar Flutter
+        shell: pwsh
+        run: |
+          git clone https://github.com/flutter/flutter.git -b stable --depth 1 C:\flutter
+          "C:\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Generar la carpeta de Windows
-        run: flutter create --platforms=windows --org cl.vhcapital --project-name alergico_al_negativo .
+        shell: pwsh
+        run: |
+          flutter --version
+          flutter create --platforms=windows --org cl.vhcapital --project-name alergico_al_negativo .
+          Remove-Item -Recurse -Force test -ErrorAction SilentlyContinue
       - name: Nombre de la ventana y del programa
         shell: pwsh
         run: |
