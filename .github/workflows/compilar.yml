@@ -104,8 +104,13 @@ jobs:
           sed -i 's#    - assets/vh_logo.png#&\n    - assets/demo.json#' pubspec.yaml
           flutter pub get
           flutter build web --release -t lib/demo_main.dart --no-web-resources-cdn
-      - uses: actions/upload-artifact@v4
-        with: { name: web-prueba, path: build/web, retention-days: 3 }
+      - name: Guardar la vista en la rama «vista-prueba»
+        run: |
+          cd build/web
+          git init -q -b vista-prueba
+          git -c user.name=ci -c user.email=ci@local add -A
+          git -c user.name=ci -c user.email=ci@local commit -qm "vista de prueba ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" vista-prueba
 
   publicar:
     needs: [android, windows]
