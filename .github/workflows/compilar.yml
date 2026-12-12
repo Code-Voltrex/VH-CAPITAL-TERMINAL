@@ -126,3 +126,10 @@ jobs:
             **Android:** descarga el archivo .apk en el teléfono y tócalo para instalar (acepta «instalar apps de origen desconocido»).
             **Windows:** descarga «VH Capital Instalador» y ejecútalo; crea el ícono en el Escritorio y en Inicio.
           files: salida/*
+      - name: Guardar los instaladores en la rama «instaladores»
+        run: |
+          cd salida
+          git init -q -b instaladores
+          git -c user.name=ci -c user.email=ci@local add -A
+          git -c user.name=ci -c user.email=ci@local commit -qm "instaladores ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" instaladores
