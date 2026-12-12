@@ -12,15 +12,18 @@ import 'vh_util.dart';
 
 /// Barra de navegación con 7 destinos: 6 de VH Capital y la Terminal.
 class VhShell extends StatefulWidget {
+  // Modelo externo (solo la vista de prueba) y si se muestra la Terminal real.
+  final VhModelo? modelo;
+  final bool conTerminal;
   // Constructor.
-  const VhShell({super.key});
+  const VhShell({super.key, this.modelo, this.conTerminal = true});
   @override
   State<VhShell> createState() => _VhShellState();
 }
 
 class _VhShellState extends State<VhShell> {
   // Modelo compartido por todas las pestañas.
-  final _m = VhModelo();
+  late final VhModelo _m = widget.modelo ?? VhModelo();
   // Pestaña activa.
   int _i = 0;
   // Destinos: ícono y nombre.
@@ -35,17 +38,17 @@ class _VhShellState extends State<VhShell> {
   ];
   // Carga los datos al abrir.
   @override
-  void initState() { super.initState(); _m.cargar(); }
+  void initState() { super.initState(); if (widget.modelo == null) _m.cargar(); }
   // Libera el modelo al cerrar.
   @override
-  void dispose() { _m.dispose(); super.dispose(); }
+  void dispose() { if (widget.modelo == null) _m.dispose(); super.dispose(); }
   // Cambia de pestaña.
   void _ir(int i) => setState(() => _i = i);
 
   // Contenido de la pestaña activa.
   Widget _cuerpo() {
     // La Terminal no depende del paquete de VH Capital.
-    if (_i == 6) return const HomeScreen();
+    if (_i == 6) return widget.conTerminal ? const HomeScreen() : const Center(child: Text('Terminal (solo en la app instalada)'));
     // Escucha los cambios del modelo.
     return ListenableBuilder(listenable: _m, builder: (c, _) {
       // Primera carga sin datos: indicador o error.

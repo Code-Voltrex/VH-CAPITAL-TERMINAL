@@ -153,6 +153,14 @@ class VhModelo extends ChangeNotifier {
     horaVivo = null;
   }
 
+  /// Solo para la vista de prueba (sin Supabase): carga un paquete local.
+  void cargarDemo(Map<String, dynamic> data) {
+    // Aplica el paquete como si viniera de Supabase.
+    _aplicar({'data': data, 'actualizado': DateTime.now().toIso8601String()}, local: false);
+    // Avisa a las pestañas.
+    notifyListeners();
+  }
+
   /// Pide a Yahoo el precio actual de cada posición (en paralelo).
   Future<void> preciosEnVivo() async {
     // Sin posiciones no hay nada que pedir.

@@ -89,6 +89,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: "VH-Capital-*" }
 
+  web-prueba:
+    # Vista de prueba para revisar las pantallas (no se publica).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Compilar vista de prueba
+        run: |
+          flutter create --platforms=web --org cl.vhcapital --project-name alergico_al_negativo .
+          rm -rf test
+          cp "datos/app vh datos.json" assets/demo.json
+          sed -i 's#    - assets/vh_logo.png#&\n    - assets/demo.json#' pubspec.yaml
+          flutter pub get
+          flutter build web --release -t lib/demo_main.dart --no-web-resources-cdn
+      - uses: actions/upload-artifact@v4
+        with: { name: web-prueba, path: build/web, retention-days: 3 }
+
   publicar:
     needs: [android, windows]
     runs-on: ubuntu-latest
