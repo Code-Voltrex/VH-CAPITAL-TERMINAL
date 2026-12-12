@@ -392,7 +392,7 @@ class _VhAporteState extends State<VhAporte> {
         const Nota('Invertible = CLP ÷ dólar ÷ 1,0049. La comisión se cobra solo al comprar dólares; comprar o vender acciones no tiene costo.'),
       ])),
       const Titulo('¿Qué alcanza este mes?'),
-      Nota('El monto no decide qué comprar, solo cuándo. Estado y descuento: ranking del ${m.d?['corte_rk'] ?? ''}.'),
+      Nota('El monto no decide qué comprar, solo cuándo. Descuento: valor esperado del DCF del método frente al precio de hoy. Estado del filtro y veredicto: ranking del ${m.d?['corte_rk'] ?? ''}.'),
       ...cand.map((x) {
         // Precio, costo del objetivo (1 acción para cerrar par, 2 para un par).
         final px = x['px'] as double, costo = (x['n'] as int) * px;
@@ -405,7 +405,10 @@ class _VhAporteState extends State<VhAporte> {
         // Estado del filtro.
         final q = rr['q'] as List?;
         final filtro = t['filtro'] ?? (q != null ? 'Calza ${q[0]} · Negocio ${q[1]} · Precio ${q[2]} · Momento ${q[3]}' : 'sin ranking');
-        final desc = toD(t['desc'] ?? rr['desc']);
+        // Descuento con el precio de hoy (mismo cálculo que la pestaña Cartera): posición → su VE; candidata → VE del ranking.
+        final pos = m.pos.where((p) => p.tk == x['tk']);
+        final veX = pos.isNotEmpty ? pos.first.ve : toD(t['ve'] ?? rr['ve']);
+        final desc = veX == null || veX == 0 ? null : 1 - px / veX;
         final ver = (t['ver'] ?? rr['ver'])?.toString();
         return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
@@ -450,7 +453,10 @@ class VhGatillos extends StatelessWidget {
   // Tarjeta de una ficha del Diario.
   Widget _ficha(Map<String, dynamic> f, bool abierta) {
     // Gatillos de la tesis.
-    final g = ((f['g'] as List?) ?? []).map((e) => '$e'.replaceFirst(RegExp(r'^G\d\s*·\s*'), '')).toList();
+    final gFull = ((f['g'] as List?) ?? []).map((e) => '$e'.replaceFirst(RegExp(r'^G\d\s*·\s*'), '')).toList();
+    // El gatillo contable común es largo y se repite en todas: se muestra su título y el detalle va al desplegable.
+    final g = gFull.map((t) => t.startsWith('Integridad contable') ? 'Integridad contable y de gestión (común a todas; detalle abajo).' : t).toList();
+    final g4 = gFull.where((t) => t.startsWith('Integridad contable')).toList();
     // Cuántos marcaste en este dispositivo.
     final marcados = [for (var i = 0; i < g.length; i++) if (m.local('vh_g_${f['tk']}_$i') != null) i].length;
     // Color de marca.
@@ -474,8 +480,9 @@ class VhGatillos extends StatelessWidget {
                 onChanged: (v) => m.guardarLocal('vh_g_${f['tk']}_$i', v == true ? '${m.d?['hoy']}' : null),
                 title: Text('G${i + 1}. ${g[i]}${m.local('vh_g_${f['tk']}_$i') != null ? '  (marcado ${m.local('vh_g_${f['tk']}_$i')})' : ''}', style: const TextStyle(fontSize: 13)))
             : Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text('G${i + 1}. ${g[i]}', style: const TextStyle(fontSize: 13))),
-      ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Qué NO la invalida · última revisión · plan de salida', style: TextStyle(fontSize: 13, color: Color(0xFF6FB3FF))), children: [
+      ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Qué NO la invalida · gatillo contable · última revisión · plan de salida', style: TextStyle(fontSize: 13, color: Color(0xFF6FB3FF))), children: [
         Text('No la invalida: ${f['no'] ?? '—'}', style: const TextStyle(fontSize: 12.5, color: AppColors.mut)),
+        if (g4.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Gatillo contable en detalle: ${g4.first}', style: const TextStyle(fontSize: 12.5, color: AppColors.mut))),
         if (f['rev'] != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Última revisión: ${f['rev']}', style: const TextStyle(fontSize: 12.5, color: AppColors.mut))),
         if (f['plan'] != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Plan de salida: ${f['plan']}', style: const TextStyle(fontSize: 12.5, color: AppColors.mut))),
       ]),

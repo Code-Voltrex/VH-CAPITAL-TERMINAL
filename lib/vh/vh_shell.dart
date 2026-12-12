@@ -32,7 +32,7 @@ class _VhShellState extends State<VhShell> {
     (Icons.pie_chart_outline, 'Cartera'),
     (Icons.savings_outlined, 'Aporte'),
     (Icons.warning_amber_outlined, 'Gatillos'),
-    (Icons.manage_search, 'Candidatas'),
+    (Icons.manage_search, 'Ranking'),
     (Icons.receipt_long_outlined, 'Historial'),
     (Icons.candlestick_chart_outlined, 'Terminal'),
   ];
