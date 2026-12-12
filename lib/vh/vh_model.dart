@@ -21,8 +21,6 @@ import 'vh_util.dart';
 class Pos {
   // Datos crudos del paquete.
   final Map<String, dynamic> m;
-  // Precio en vivo (si se pidió) y su cambio del día.
-  double? vivo, vivoCh;
   // Constructor desde el mapa JSON.
   Pos(this.m);
   // Ticker.
@@ -33,10 +31,10 @@ class Pos {
   double get acc => toD(m['acc']) ?? 0;
   // Costo promedio.
   double get costo => toD(m['costo']) ?? 0;
-  // Precio: en vivo si existe; si no, el del paquete.
-  double get px => vivo ?? toD(m['px']) ?? 0;
+  // Precio (lo actualiza el modo en vivo; si no, el del paquete).
+  double get px => toD(m['px']) ?? 0;
   // Cambio del día.
-  double? get ch => vivo != null ? vivoCh : toD(m['ch']);
+  double? get ch => toD(m['ch']);
   // Valor de mercado.
   double get valor => acc * px;
   // Costo total.
@@ -161,47 +159,148 @@ class VhModelo extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Pide a Yahoo el precio actual de cada posición (en paralelo).
-  Future<void> preciosEnVivo() async {
-    // Sin posiciones no hay nada que pedir.
-    if (pos.isEmpty) return;
-    cargando = true;
-    notifyListeners();
-    // Una petición por ticker, todas a la vez.
-    await Future.wait(pos.map((p) async {
-      try {
-        // URL del gráfico de 1 día de Yahoo.
-        final url = 'https://query1.finance.yahoo.com/v8/finance/chart/${p.tk}?range=1d&interval=1d';
-        dynamic j;
-        if (kIsWeb) {
-          // En la web el navegador bloquea Yahoo: usa el proxy de la Terminal.
-          j = await ApiClient.passthrough(url);
-        } else {
-          // En Android y Windows se llama directo.
-          final r = await http.get(Uri.parse(url), headers: {'User-Agent': 'Mozilla/5.0'})
-              .timeout(const Duration(seconds: 15));
-          j = jsonDecode(r.body);
-        }
-        // Metadatos del resultado.
-        final meta = j['chart']['result'][0]['meta'];
-        // Precio actual y cierre anterior.
-        final px = toD(meta['regularMarketPrice']);
-        final prev = toD(meta['chartPreviousClose']) ?? toD(meta['previousClose']);
-        // Guarda el precio en vivo y el cambio del día.
-        if (px != null) {
-          p.vivo = px;
-          p.vivoCh = prev == null || prev == 0 ? null : px / prev - 1;
-        }
-      } catch (_) {
-        // Si falla un ticker se queda con el precio del paquete.
+  // Símbolos de Yahoo de cada indicador de mercado (mismas claves que el paquete).
+  static const _macro = {'S&P 500': '^GSPC', 'Nasdaq Composite': '^IXIC', 'VIX': '^VIX', 'DXY': 'DX-Y.NYB',
+      'Bono EE.UU. 10 años': '^TNX', 'USD/CLP': 'CLP=X'};
+  // Evita dos actualizaciones a la vez.
+  bool _enCurso = false;
+  // Cuenta de actualizaciones (las candidatas se refrescan 1 de cada 5).
+  int _vuelta = 0;
+
+  /// Actualiza en vivo (Yahoo): precio, cambio y técnico de tus posiciones, el mercado y, a veces, las candidatas.
+  /// Mismo cálculo que el generador: RSI 14 de Wilder, medias 50/200, ATR 14, volumen frente a 50 días, OBV, 52 semanas.
+  Future<void> enVivo({bool forzarCandidatas = false}) async {
+    // Sin paquete o con otra actualización en curso, no hace nada.
+    if (d == null || _enCurso) return;
+    _enCurso = true;
+    try {
+      // Candidatas solo en la primera vuelta, cada 5 o cuando se pide.
+      final conTop = forzarCandidatas || _vuelta % 5 == 0;
+      _vuelta++;
+      // Posiciones.
+      final tareas = <Future<void>>[
+        for (final p in pos) _tecnico(p.tk).then((t) { if (t != null) p.m.addAll(t); }),
+      ];
+      // Indicadores de mercado (se escriben en el paquete original).
+      final macro = d!['macro'] as Map?;
+      if (macro != null) {
+        _macro.forEach((nombre, sym) => tareas.add(_tecnico(sym).then((t) {
+              if (t != null) macro[nombre] = {'px': t['px'], 'ch': t['ch'], 'fecha': t['fecha'], 'parcial': t['parcial'],
+                  'spark': (t['spark'] as List).length > 60 ? (t['spark'] as List).sublist((t['spark'] as List).length - 60) : t['spark']};
+            })));
       }
-    }));
-    // Hora de la consulta.
-    horaVivo = DateTime.now();
-    // Reordena por valor con los precios nuevos.
-    pos.sort((a, b) => b.valor.compareTo(a.valor));
-    cargando = false;
-    notifyListeners();
+      // Top 10 del ranking.
+      if (conTop) {
+        for (final t in ((d!['top10'] as List?) ?? [])) {
+          final mt = t as Map;
+          tareas.add(_tecnico('${mt['tk']}').then((x) {
+            if (x == null) return;
+            mt['px'] = x['px']; mt['rsi'] = x['rsi']; mt['vrel'] = x['vrel'];
+            final sp = x['spark'] as List; mt['spark'] = sp.length > 60 ? sp.sublist(sp.length - 60) : sp;
+          }));
+        }
+      }
+      // Espera todas las consultas (en paralelo).
+      await Future.wait(tareas);
+      // Reordena por valor con los precios nuevos y marca la hora.
+      pos.sort((a, b) => b.valor.compareTo(a.valor));
+      horaVivo = DateTime.now();
+      notifyListeners();
+    } finally {
+      _enCurso = false;
+    }
+  }
+
+  // Dos dígitos para fechas.
+  static String _dd(int n) => n.toString().padLeft(2, '0');
+
+  // Descarga 1 año de velas diarias de Yahoo y calcula el técnico de un símbolo.
+  Future<Map<String, dynamic>?> _tecnico(String sym) async {
+    try {
+      // Gráfico diario de 1 año.
+      final url = 'https://query1.finance.yahoo.com/v8/finance/chart/${Uri.encodeComponent(sym)}?range=1y&interval=1d';
+      dynamic j;
+      if (kIsWeb) {
+        // En la web el navegador bloquea Yahoo: usa el proxy de la Terminal.
+        j = await ApiClient.passthrough(url);
+      } else {
+        // En Android y Windows se llama directo.
+        final r = await http.get(Uri.parse(url), headers: {'User-Agent': 'Mozilla/5.0'}).timeout(const Duration(seconds: 15));
+        if (r.statusCode != 200) return null;
+        j = jsonDecode(r.body);
+      }
+      final res = j['chart']['result'][0];
+      final q = res['indicators']['quote'][0];
+      final ts = (res['timestamp'] as List?) ?? [];
+      final meta = res['meta'];
+      final off = toD(meta['gmtoffset'])?.toInt() ?? 0;
+      // Velas completas (cierre, máximo, mínimo, volumen y fecha de la bolsa).
+      final c = <double>[], h = <double>[], l = <double>[], v = <double>[], f = <String>[];
+      String fecha(int seg) { final x = DateTime.fromMillisecondsSinceEpoch((seg + off) * 1000, isUtc: true); return '${x.year}-${_dd(x.month)}-${_dd(x.day)}'; }
+      for (var i = 0; i < ts.length; i++) {
+        final cc = toD(q['close'][i]), hh = toD(q['high'][i]), ll = toD(q['low'][i]);
+        if (cc == null || hh == null || ll == null) continue;
+        c.add(cc); h.add(hh); l.add(ll); v.add(toD(q['volume'][i]) ?? 0); f.add(fecha((ts[i] as num).toInt()));
+      }
+      // Precio de este momento: reemplaza o agrega la vela del día.
+      final pxm = toD(meta['regularMarketPrice']), tm = toD(meta['regularMarketTime'])?.toInt();
+      if (pxm != null && tm != null && c.isNotEmpty) {
+        final fm = fecha(tm);
+        if (fm.compareTo(f.last) > 0) {
+          c.add(pxm); h.add(toD(meta['regularMarketDayHigh']) ?? pxm); l.add(toD(meta['regularMarketDayLow']) ?? pxm);
+          v.add(toD(meta['regularMarketVolume']) ?? 0); f.add(fm);
+        } else if (fm == f.last) {
+          c[c.length - 1] = pxm;
+        }
+      }
+      if (c.length < 2) return null;
+      final n = c.length;
+      // ¿Mercado abierto ahora? (vela del día incompleta).
+      final per = meta['currentTradingPeriod']?['regular'];
+      final ahora = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final parcial = per != null && (toD(per['start']) ?? 0) <= ahora && ahora < (toD(per['end']) ?? 0);
+      // RSI 14 de Wilder.
+      double? rsi;
+      if (n > 15) {
+        var ag = 0.0, ap = 0.0;
+        for (var i = 1; i <= 14; i++) { final dlt = c[i] - c[i - 1]; if (dlt > 0) { ag += dlt; } else { ap -= dlt; } }
+        ag /= 14; ap /= 14;
+        for (var i = 15; i < n; i++) { final dlt = c[i] - c[i - 1]; ag = (ag * 13 + (dlt > 0 ? dlt : 0)) / 14; ap = (ap * 13 + (dlt < 0 ? -dlt : 0)) / 14; }
+        rsi = ap == 0 ? 100 : 100 - 100 / (1 + ag / ap);
+      }
+      // Media simple de los últimos k cierres.
+      double? sma(int k) => n >= k ? c.sublist(n - k).reduce((a, b) => a + b) / k : null;
+      // Máximo y mínimo de 52 semanas.
+      final i52 = n > 252 ? n - 252 : 0;
+      final h52 = h.sublist(i52).reduce((a, b) => a > b ? a : b), l52 = l.sublist(i52).reduce((a, b) => a < b ? a : b);
+      // ATR 14 (promedio simple del rango verdadero).
+      double? atr;
+      if (n > 15) {
+        var s = 0.0;
+        for (var i = n - 14; i < n; i++) { s += [h[i] - l[i], (h[i] - c[i - 1]).abs(), (l[i] - c[i - 1]).abs()].reduce((a, b) => a > b ? a : b); }
+        atr = s / 14;
+      }
+      // Volumen de hoy frente al promedio de 50 días (sin la vela incompleta).
+      final vp = parcial ? v.sublist(0, n - 1) : v;
+      final base = vp.length > 50 ? vp.sublist(vp.length - 50) : vp;
+      final prom = base.isEmpty ? 0 : base.reduce((a, b) => a + b) / base.length;
+      // OBV y divergencia de 20 días frente al precio.
+      final obv = <double>[0];
+      for (var i = 1; i < n; i++) { obv.add(obv.last + (c[i] > c[i - 1] ? v[i] : c[i] < c[i - 1] ? -v[i] : 0)); }
+      double pend(List<double> x) => x.length > 21 ? x.last - x[x.length - 21] : 0;
+      String? div;
+      if (pend(c) < 0 && pend(obv) > 0) div = 'alcista (OBV sube con precio que cae)';
+      if (pend(c) > 0 && pend(obv) < 0) div = 'bajista (OBV cae con precio que sube)';
+      return {
+        'px': c.last, 'ch': c[n - 1] / c[n - 2] - 1, 'fecha': f.last, 'parcial': parcial, 'vparcial': parcial,
+        'rsi': rsi, 'sma50': sma(50), 'sma200': sma(200), 'h52': h52, 'l52': l52, 'atr': atr,
+        'vrel': prom == 0 ? null : v.last / prom, 'obv': div,
+        'spark': c.length > 130 ? c.sublist(n - 130) : c,
+      };
+    } catch (_) {
+      // Si falla un símbolo, se queda con el dato del paquete.
+      return null;
+    }
   }
 
   // ───────── Datos locales del teléfono ─────────

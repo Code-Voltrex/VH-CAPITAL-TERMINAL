@@ -63,9 +63,12 @@ String sello(VhModelo m) {
   // ¿Eran intradía?
   final parcial = m.pos.any((p) => p.m['parcial'] == true);
   // Hora de precios en vivo.
-  final vivo = m.horaVivo == null ? '' : ' · precios en vivo ${m.horaVivo!.hour.toString().padLeft(2, '0')}:${m.horaVivo!.minute.toString().padLeft(2, '0')}';
-  // Texto final.
-  return 'Datos al $fd${parcial ? ' (intradía)' : ' (cierre)'} · Yahoo Finance · generado ${m.d?['generado'] ?? ''}$vivo${m.sinConexion ? ' · sin conexión (copia guardada)' : ''}';
+  final hv = m.horaVivo;
+  // Texto final: en vivo (hora de la consulta) o del paquete (fecha en que se generó).
+  final cuando = hv != null
+      ? 'en vivo ${hv.hour.toString().padLeft(2, '0')}:${hv.minute.toString().padLeft(2, '0')}:${hv.second.toString().padLeft(2, '0')}'
+      : 'paquete del ${m.d?['generado'] ?? ''}';
+  return 'Precios al $fd${parcial ? ' (mercado abierto)' : ' (cierre)'} · Yahoo Finance · $cuando · análisis y ranking: último paquete${m.sinConexion ? ' · sin conexión (copia guardada)' : ''}';
 }
 
 // Envoltura común de cada pestaña: desliza para recargar y ancho máximo cómodo.
@@ -244,9 +247,9 @@ class VhCartera extends StatelessWidget {
     return pagina(m, [
       // Botón de precios en vivo.
       Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
-        FilledButton.icon(onPressed: m.cargando ? null : m.preciosEnVivo, icon: const Icon(Icons.bolt, size: 18), label: const Text('Precios en vivo')),
+        FilledButton.icon(onPressed: () => m.enVivo(forzarCandidatas: true), icon: const Icon(Icons.bolt, size: 18), label: const Text('Actualizar ahora')),
         const SizedBox(width: 10),
-        const Expanded(child: Nota('Actualiza precio, valor y ganancia con Yahoo ahora. El técnico (RSI, medias) queda el del paquete.')),
+        const Expanded(child: Nota('Precio, valor, ganancia, descuento y técnico se actualizan solos al abrir la app y cada minuto (Yahoo). Valor esperado, gatillos y veredicto: del último análisis.')),
       ])),
       const Titulo('Pesos'),
       Panel(child: Wrap(spacing: 18, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [

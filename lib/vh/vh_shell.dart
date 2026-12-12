@@ -1,5 +1,6 @@
 // Contenedor de la app unificada para el administrador: pestañas de VH Capital + la Terminal.
 // Material Design.
+import 'dart:async';
 import 'package:flutter/material.dart';
 // Paleta común.
 import '../theme.dart';
@@ -37,11 +38,18 @@ class _VhShellState extends State<VhShell> {
     (Icons.candlestick_chart_outlined, 'Terminal'),
   ];
   // Carga los datos al abrir.
+  // Reloj del modo en vivo (cada minuto).
+  Timer? _reloj;
   @override
-  void initState() { super.initState(); if (widget.modelo == null) _m.cargar(); }
+  void initState() {
+    super.initState();
+    // Carga el paquete y enseguida actualiza en vivo; después, cada minuto.
+    if (widget.modelo == null) _m.cargar().then((_) => _m.enVivo());
+    _reloj = Timer.periodic(const Duration(minutes: 1), (_) => _m.enVivo());
+  }
   // Libera el modelo al cerrar.
   @override
-  void dispose() { if (widget.modelo == null) _m.dispose(); super.dispose(); }
+  void dispose() { _reloj?.cancel(); if (widget.modelo == null) _m.dispose(); super.dispose(); }
   // Cambia de pestaña.
   void _ir(int i) => setState(() => _i = i);
 
@@ -86,7 +94,7 @@ class _VhShellState extends State<VhShell> {
       // La Terminal trae su propia barra superior.
       appBar: _i == 6 ? null : AppBar(title: titulo, actions: [
         // Recargar desde Supabase.
-        IconButton(tooltip: 'Recargar datos', icon: const Icon(Icons.refresh), onPressed: _m.cargar),
+        IconButton(tooltip: 'Recargar datos', icon: const Icon(Icons.refresh), onPressed: () => _m.cargar().then((_) => _m.enVivo(forzarCandidatas: true))),
       ]),
       // Cuerpo con riel lateral en pantallas anchas.
       body: ancho
