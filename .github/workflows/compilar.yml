@@ -74,7 +74,10 @@ jobs:
           (Get-Content windows/runner/Runner.rc) -replace '"alergico_al_negativo"', '"VH Capital"' | Set-Content windows/runner/Runner.rc
       - run: flutter pub get
       - name: Ícono VH Capital
-        run: dart run flutter_launcher_icons
+        shell: pwsh
+        run: |
+          (Get-Content pubspec.yaml) -replace '^  android: true', '  android: false' | Set-Content pubspec.yaml
+          dart run flutter_launcher_icons
       - name: Compilar para Windows
         run: flutter build windows --release
       - name: Crear el instalador
