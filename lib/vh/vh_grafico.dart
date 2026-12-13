@@ -249,13 +249,25 @@ class BarraRango extends StatelessWidget {
   Widget build(BuildContext context) {
     // Posición 0–1 del valor dentro del rango.
     final f = max == min ? 0.5 : ((valor - min) / (max - min)).clamp(0.0, 1.0);
-    return LayoutBuilder(builder: (c, k) => SizedBox(height: 14, child: Stack(children: [
-          // Riel.
-          Positioned(left: 0, right: 0, top: 5, child: Container(height: 4, decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [AppColors.down, AppColors.warn, AppColors.up]), borderRadius: BorderRadius.circular(2)))),
-          // Marcador.
-          Positioned(left: (k.maxWidth - 12) * f, top: 0, child: Container(width: 12, height: 14, decoration: BoxDecoration(
-              color: AppColors.txt, borderRadius: BorderRadius.circular(3), border: Border.all(color: AppColors.bg, width: 2)))),
-        ])));
+    // Pintor propio (funciona dentro de filas de alto parejo).
+    return SizedBox(height: 14, width: double.infinity, child: CustomPaint(painter: _PintaRango(f.toDouble())));
   }
+}
+
+// Riel con degradado rojo→verde y un marcador.
+class _PintaRango extends CustomPainter {
+  final double f;
+  _PintaRango(this.f);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final riel = Rect.fromLTWH(0, 5, size.width, 4);
+    canvas.drawRRect(RRect.fromRectAndRadius(riel, const Radius.circular(2)),
+        Paint()..shader = const LinearGradient(colors: [AppColors.down, AppColors.warn, AppColors.up]).createShader(riel));
+    final x = (size.width - 12) * f;
+    final marca = RRect.fromRectAndRadius(Rect.fromLTWH(x, 0, 12, 14), const Radius.circular(3));
+    canvas.drawRRect(marca, Paint()..color = AppColors.txt);
+    canvas.drawRRect(marca, Paint()..color = AppColors.bg..style = PaintingStyle.stroke..strokeWidth = 2);
+  }
+  @override
+  bool shouldRepaint(_PintaRango o) => o.f != f;
 }
