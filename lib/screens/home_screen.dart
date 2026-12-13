@@ -119,7 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
           // Separación.
           SizedBox(width: 8),
           // Nombre de la app.
-          Text('Alérgico al Negativo',
+          Text('V.H. Capital',
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
         ]),
         // Acciones a la derecha: Macro + Cartera + Watchlist + menú de perfil.

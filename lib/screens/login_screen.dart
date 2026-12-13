@@ -150,7 +150,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   // Separación.
                   const SizedBox(height: 8),
                   // Título de la app.
-                  const Text('Alérgico al Negativo',
+                  const Text('V.H. Capital',
                       // Centrado.
                       textAlign: TextAlign.center,
                       // Estilo grande y en negrita.
