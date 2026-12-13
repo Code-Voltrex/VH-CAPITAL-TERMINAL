@@ -280,7 +280,7 @@ class _VhMercadoState extends State<VhMercado> {
     final pos = widget.m.pos;
     return RefreshIndicator(
       onRefresh: _cargar,
-      child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: ListView(padding: const EdgeInsets.fromLTRB(14, 12, 14, 24), children: [
+      child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: ListView(padding: const EdgeInsets.fromLTRB(14, 12, 14, 90), children: [
         const MarcaVH(),
         // Buscador.
         TextField(

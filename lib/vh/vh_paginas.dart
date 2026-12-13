@@ -88,7 +88,7 @@ Widget pagina(VhModelo m, List<Widget> hijos) => RefreshIndicator(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 980),
           // Lista desplazable.
-          child: ListView(padding: const EdgeInsets.fromLTRB(14, 12, 14, 24), children: [
+          child: ListView(padding: const EdgeInsets.fromLTRB(14, 12, 14, 90), children: [
             // Marca arriba.
             const MarcaVH(),
             // Sello de fecha.
