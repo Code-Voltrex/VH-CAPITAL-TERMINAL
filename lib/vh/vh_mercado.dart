@@ -39,7 +39,10 @@ class Serie {
 class Mercado {
   // Pide un JSON (directo en Android y Windows; por el proxy en la web).
   static Future<dynamic> _json(String url) async {
-    if (kIsWeb) return ApiClient.passthrough(url);
+    if (kIsWeb) {
+      // En la web se usa el proxy; si no hay proxy configurado (vista de prueba), se intenta directo.
+      try { return await ApiClient.passthrough(url); } catch (_) {}
+    }
     final r = await http.get(Uri.parse(url), headers: {'User-Agent': 'Mozilla/5.0'}).timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) throw 'Yahoo respondió ${r.statusCode}';
     return jsonDecode(r.body);
