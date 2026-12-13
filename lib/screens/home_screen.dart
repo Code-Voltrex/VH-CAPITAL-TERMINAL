@@ -110,10 +110,12 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       // Barra superior.
       appBar: AppBar(
+        // Alto de la barra (logo legible).
+        toolbarHeight: 62,
         // Espaciado del título.
         titleSpacing: 16,
         // Título: logo rectangular V.H. Capital.
-        title: Image.asset('assets/vh_logo.png', height: 30),
+        title: Image.asset('assets/vh_logo.png', height: 42),
         // Acciones a la derecha: Macro + Cartera + Watchlist + menú de perfil.
         actions: [
           // Botón que abre la pantalla Macro y Geopolítica.

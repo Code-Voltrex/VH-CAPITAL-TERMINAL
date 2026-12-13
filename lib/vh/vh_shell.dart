@@ -85,10 +85,10 @@ class _VhShellState extends State<VhShell> {
     // En pantallas anchas (Windows) usa riel lateral; en el celular, barra inferior.
     final ancho = MediaQuery.of(context).size.width >= 900;
     // Título: logo rectangular V.H. Capital.
-    final titulo = Image.asset('assets/vh_logo.png', height: 30);
+    final titulo = Image.asset('assets/vh_logo.png', height: 42);
     return Scaffold(
       // La Terminal trae su propia barra superior.
-      appBar: _i == 6 ? null : AppBar(title: titulo, actions: [
+      appBar: _i == 6 ? null : AppBar(toolbarHeight: 62, title: titulo, actions: [
         // Recargar desde Supabase.
         IconButton(tooltip: 'Recargar datos', icon: const Icon(Icons.refresh), onPressed: () => _m.cargar().then((_) => _m.enVivo(forzarCandidatas: true))),
       ]),
