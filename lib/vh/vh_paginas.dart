@@ -12,6 +12,9 @@ import '../theme.dart';
 // Modelo y utilidades del módulo.
 import 'vh_model.dart';
 import 'vh_util.dart';
+// Gráfico interactivo y análisis de cada activo.
+import 'vh_grafico.dart';
+import 'vh_mercado.dart';
 
 // Abre un enlace en el navegador del sistema.
 Future<void> _abrir(String url) async {
@@ -41,6 +44,13 @@ class MarcaVH extends StatelessWidget {
         ]),
       );
 }
+
+// Abre el análisis completo de un activo.
+void abrirAnalisis(BuildContext context, VhModelo m, String sym) =>
+    Navigator.push(context, MaterialPageRoute(builder: (_) => VhAnalisis(sym, m: m)));
+
+// Símbolo de Yahoo de cada indicador de Inicio.
+const _simboloMacro = {'S&P 500': '^GSPC', 'Nasdaq Composite': '^IXIC', 'VIX': '^VIX', 'DXY': 'DX-Y.NYB', 'Bono EE.UU. 10 años': '^TNX', 'USD/CLP': 'CLP=X'};
 
 // Etiqueta de RSI con su zona (sobrecompra, preferida, neutral, sobreventa).
 Widget etiquetaRsi(double? r) {
@@ -146,12 +156,12 @@ class _VhInicioState extends State<VhInicio> {
     Widget ind(String k, [int d = 2, String suf = '']) {
       final x = Map<String, dynamic>.from((macro[k] as Map?) ?? {});
       if (x.isEmpty) return const SizedBox.shrink();
-      return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      return InkWell(onTap: () => abrirAnalisis(context, m, _simboloMacro[k] ?? k), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Nota(k),
         Text('${nf(toD(x['px']), d)}$suf', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
         Text('${pct(toD(x['ch']), 2)} en el día', style: TextStyle(color: colorDe(toD(x['ch'])), fontSize: 12)),
-        Spark(((x['spark'] as List?) ?? []).map((e) => toD(e) ?? 0).toList(), color: const Color(0xFF6FB3FF), alto: 32),
-      ]));
+        Spark(((x['spark'] as List?) ?? []).map((e) => toD(e) ?? 0).toList(), color: (toD(x['ch']) ?? 0) >= 0 ? AppColors.up : AppColors.down, alto: 32),
+      ])));
     }
 
     return pagina(m, [
@@ -177,6 +187,7 @@ class _VhInicioState extends State<VhInicio> {
             children: [Text('${n['motivo'] ?? ''}', style: const TextStyle(fontSize: 13, color: AppColors.mut))]),
       ])),
       // ── Avisos ──
+      if ((toD(m.d?['pendientes']) ?? 0) > 0) Aviso('Tienes ${toD(m.d?['pendientes'])!.toInt()} operaciones registradas en la app pendientes de anotar en tu registro oficial. Escríbeme «anota las operaciones de la app» y las paso con tu OK.'),
       if (impares.isNotEmpty) Aviso('Par a medias en ${impares.join(', ')}: el próximo aporte va primero a cerrarlo.'),
       if (dias > 7) Aviso('El contexto de Fed y geopolítica tiene ${dias.toInt()} días (vence a los 7): se renueva con el próximo ranking o análisis.'),
       if (ult30.isNotEmpty && m.admin) Aviso('Disciplina de los últimos 30 días: ${ult30.length} compras y ventas, $inc30 fuera del método (${nf(inc30 / ult30.length * 100, 0)}%). Detalle en Historial.'),
@@ -251,7 +262,7 @@ class VhCartera extends StatelessWidget {
         const Expanded(child: Nota('Precio, valor, ganancia, descuento y técnico se actualizan solos al abrir la app y cada minuto (Yahoo). Valor esperado, gatillos y veredicto: del último análisis.')),
       ])),
       // Usuarios: registran sus compras y ventas aquí (la cartera de Victor sale de sus archivos).
-      if (!m.admin) Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 8, runSpacing: 8, children: [
+      Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton.icon(onPressed: () => dialogoOperacion(context, m, true), icon: const Icon(Icons.add, size: 18), label: const Text('Registrar compra')),
         OutlinedButton.icon(onPressed: m.pos.isEmpty ? null : () => dialogoOperacion(context, m, false), icon: const Icon(Icons.remove, size: 18), label: const Text('Registrar venta')),
       ])),
@@ -281,7 +292,9 @@ class VhCartera extends StatelessWidget {
         final h52 = p.n('h52'), dd = h52 == null ? null : p.px / h52 - 1;
         // Posición frente a las medias.
         String media(String k) { final x = p.n(k); return x == null ? '—' : '${p.px > x ? 'sobre' : 'bajo'} ${usd(x, 0)}'; }
-        return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // Fechas del mini gráfico (las trae el modo en vivo).
+        final fs = ((p.m['spark_f'] as List?) ?? []).map((x) => DateTime.tryParse('$x')).whereType<DateTime>().toList();
+        return InkWell(onTap: () => abrirAnalisis(context, m, p.tk), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text.rich(TextSpan(children: [
               TextSpan(text: p.tk, style: TextStyle(color: p.color, fontWeight: FontWeight.w800, fontSize: 17)),
@@ -292,7 +305,9 @@ class VhCartera extends StatelessWidget {
               Text('${pct(p.ch, 2)} hoy', style: TextStyle(color: colorDe(p.ch), fontSize: 12)),
             ]),
           ]),
-          Spark(p.spark, color: p.color, ref: p.costo),
+          if (p.m['pendiente'] == true) const Padding(padding: EdgeInsets.only(top: 4), child: Etiqueta('incluye operaciones pendientes de anotar', tono: Tono.amb)),
+          const SizedBox(height: 6),
+          GraficoPrecio(t: fs.length == p.spark.length ? fs : null, c: p.spark, ref: p.costo, alto: 150),
           const SizedBox(height: 8),
           Grilla([
             Dato('Acciones · costo', '${p.acc.toInt()} a ${usd(p.costo)}${p.acc % 2 != 0 ? ' · par a medias' : ''}'),
@@ -310,9 +325,10 @@ class VhCartera extends StatelessWidget {
             Etiqueta('Vol. ${nf(p.n('vrel'), 2)}× prom. 50${p.m['vparcial'] == true ? ' (parcial)' : ''}'),
             Etiqueta('ATR ${usd(p.n('atr'))}'),
             if (p.s('obv') != null) Etiqueta('OBV: divergencia ${p.s('obv')}', tono: (p.s('obv') ?? '').contains('alcista') ? Tono.pos : Tono.amb),
-            Etiqueta(p.s('factor') ?? ''),
+            if ((p.s('factor') ?? '').isNotEmpty) Etiqueta(p.s('factor')!),
+            const Etiqueta('Toca para ver el análisis completo'),
           ]),
-        ]));
+        ])));
       }),
       const Nota('Los precios de venta no son alertas: antes de vender se recalcula el DCF del día y se exige RSI ≥ 70 o fase 3 de Weinstein, más la ficha ética.'),
     ]);
@@ -539,7 +555,7 @@ class _VhCandidatasState extends State<VhCandidatas> {
     return pagina(m, [
       const Titulo('Top 10 para comprar'),
       Nota('${m.d?['tit_top'] ?? ''}. Precio y RSI de hoy; filtro y valor esperado del ranking.'),
-      ...m.lista('top10').map((t) => Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ...m.lista('top10').map((t) => InkWell(onTap: () => abrirAnalisis(context, m, '${t['tk']}'), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(child: Text.rich(TextSpan(children: [
                 TextSpan(text: '#${t['n']}  ', style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
@@ -559,7 +575,7 @@ class _VhCandidatasState extends State<VhCandidatas> {
             ]),
             const SizedBox(height: 4),
             Nota('${t['filtro']} · técnico: ${t['tec']}'),
-          ]))),
+          ])))),
       Titulo('Ranking completo (${rk.length} activos analizados)'),
       TextField(decoration: const InputDecoration(hintText: 'Buscar ticker o empresa', prefixIcon: Icon(Icons.search)),
           onChanged: (v) => setState(() { _q = v.trim().toLowerCase(); _lim = 40; })),
@@ -569,7 +585,7 @@ class _VhCandidatasState extends State<VhCandidatas> {
           selected: _ver == v, onSelected: (_) => setState(() { _ver = v; _lim = 40; }))).toList()),
       Panel(child: Column(children: [
         if (lista.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Nota('Sin resultados')),
-        ...lista.take(_lim).map((r) => Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        ...lista.take(_lim).map((r) => InkWell(onTap: () => abrirAnalisis(context, m, '${r['tk']}'), child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(width: 34, child: Nota('${r['n']}')),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text.rich(TextSpan(children: [TextSpan(text: '${r['tk']}', style: const TextStyle(fontWeight: FontWeight.w800)), TextSpan(text: '  ${r['e']}', style: const TextStyle(color: AppColors.mut, fontSize: 12.5))])),
@@ -578,7 +594,7 @@ class _VhCandidatasState extends State<VhCandidatas> {
               SizedBox(width: 58, child: Text(pct(toD(r['desc']), 0), textAlign: TextAlign.right, style: TextStyle(color: colorDe(toD(r['desc'])), fontSize: 13))),
               const SizedBox(width: 8),
               if (r['ver'] != null) Etiqueta('${r['ver']}', tono: tonoVeredicto('${r['ver']}')),
-            ]))),
+            ])))),
         if (lista.length > _lim) TextButton(onPressed: () => setState(() => _lim += 40), child: Text('Ver ${math.min(40, lista.length - _lim)} más')),
       ])),
       Nota('Ranking del ${m.d?['corte_rk'] ?? ''} (precios de ese corte). Para rehacerlo con datos de hoy, pide «actualiza el ranking». Para analizar cualquier ticker en vivo, usa la pestaña Terminal.'),
@@ -654,9 +670,9 @@ class _VhHistorialState extends State<VhHistorial> {
 // ═════════════════════════ DIÁLOGOS (usuarios) ═════════════════════════
 
 /// Registrar una compra o una venta (ticker, acciones y precio).
-Future<void> dialogoOperacion(BuildContext context, VhModelo m, bool compra) async {
-  // Campos del formulario.
-  final tk = TextEditingController(), acc = TextEditingController(), px = TextEditingController();
+Future<void> dialogoOperacion(BuildContext context, VhModelo m, bool compra, {String? tk0, double? precio}) async {
+  // Campos del formulario (ticker y precio vienen llenos si se abre desde el análisis).
+  final tk = TextEditingController(text: tk0 ?? ''), acc = TextEditingController(), px = TextEditingController(text: precio == null ? '' : precio.toStringAsFixed(2));
   // Mensaje de error del formulario.
   String? err;
   await showDialog(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
@@ -665,10 +681,13 @@ Future<void> dialogoOperacion(BuildContext context, VhModelo m, bool compra) asy
       // Ticker (en venta, se elige entre las posiciones).
       compra
           ? TextField(controller: tk, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Ticker (ej. TSM)'))
-          : DropdownButtonFormField<String>(items: m.pos.map((p) => DropdownMenuItem(value: p.tk, child: Text(p.tk))).toList(),
+          : DropdownButtonFormField<String>(value: m.pos.any((p) => p.tk == tk.text) ? tk.text : null,
+              items: m.pos.map((p) => DropdownMenuItem(value: p.tk, child: Text('${p.tk} (${nf(p.acc, 0)} acciones)'))).toList(),
               onChanged: (v) => tk.text = v ?? '', decoration: const InputDecoration(labelText: 'Acción')),
       TextField(controller: acc, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Acciones')),
       TextField(controller: px, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Precio por acción (US\$)')),
+      if (m.admin) const Padding(padding: EdgeInsets.only(top: 10), child: Text('Se aplica al instante en la app y queda «pendiente de anotar». La próxima vez que hablemos la paso a tu registro oficial (operaciones.csv) con tu OK.',
+          style: TextStyle(fontSize: 12, color: AppColors.mut))),
       if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: AppColors.down))),
     ]),
     actions: [

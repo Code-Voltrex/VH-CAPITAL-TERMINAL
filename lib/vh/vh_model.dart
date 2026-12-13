@@ -3,6 +3,7 @@
 // lo guarda en el teléfono para verlo sin conexión y refresca precios en vivo de Yahoo.
 // Codificación/decodificación JSON.
 import 'dart:convert';
+import 'dart:math' as math;
 // ChangeNotifier para avisar a las pantallas cuando cambian los datos.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -147,8 +148,56 @@ class VhModelo extends ChangeNotifier {
 
   // Paquete del admin: fila única de vh_snapshot (RLS: solo la ve el admin).
   Future<Map<String, dynamic>?> _paqueteAdmin() async {
-    final fila = await Supabase.instance.client.from('vh_snapshot').select('data, actualizado').eq('id', 1).maybeSingle();
-    return fila == null ? null : {'data': fila['data'], 'actualizado': fila['actualizado']};
+    final c = Supabase.instance.client;
+    final fila = await c.from('vh_snapshot').select('data, actualizado').eq('id', 1).maybeSingle();
+    if (fila == null) return null;
+    final data = Map<String, dynamic>.from(fila['data'] as Map);
+    // Compras y ventas hechas en la app que aún no están en operaciones.csv: se aplican encima, marcadas como pendientes.
+    try {
+      final ops = (await c.from('vh_ops_app').select().eq('registrada', false).order('creado')) as List;
+      if (ops.isNotEmpty) _aplicarPendientes(data, ops);
+    } catch (_) {
+      // Sin la tabla (SQL sin correr): se muestra solo lo oficial.
+    }
+    return {'data': data, 'actualizado': fila['actualizado']};
+  }
+
+  // Aplica operaciones pendientes a posiciones, efectivo e historial del paquete del admin.
+  void _aplicarPendientes(Map<String, dynamic> d, List ops) {
+    final pos = ((d['posiciones'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final hist = ((d['historial'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final rk = {for (final r in ((d['ranking'] as List?) ?? [])) (r as Map)['tk']: r};
+    var efectivo = toD(d['efectivo']) ?? 0;
+    for (final o in ops) {
+      final m = o as Map;
+      final tk = '${m['ticker']}'.toUpperCase(), n = toD(m['acciones']) ?? 0, px = toD(m['precio']) ?? 0;
+      final compra = m['tipo'] == 'COMPRA';
+      final f = _dmy('${m['fecha']}');
+      var p = pos.where((x) => x['tk'] == tk).firstOrNull;
+      if (compra) {
+        if (p == null) {
+          p = {'tk': tk, 'e': rk[tk]?['e'] ?? '', 'acc': 0.0, 'costo': px, 'color': _paleta[pos.length % _paleta.length], 'sec': '', 'factor': '',
+               've': rk[tk]?['ve'], 've_fecha': rk[tk] != null ? 'ranking ${d['corte_rk'] ?? ''}' : null};
+          pos.add(p);
+        }
+        final a0 = toD(p['acc']) ?? 0, c0 = toD(p['costo']) ?? 0;
+        // Costo promedio ponderado.
+        p['costo'] = (a0 * c0 + n * px) / (a0 + n);
+        p['acc'] = a0 + n;
+        efectivo -= n * px;
+      } else if (p != null) {
+        // Venta: el costo promedio no cambia.
+        p['acc'] = math.max(0, (toD(p['acc']) ?? 0) - n);
+        efectivo += n * px;
+      }
+      if (p != null) p['pendiente'] = true;
+      hist.insert(0, {'f': f, 't': compra ? 'COMPRA' : 'VENTA', 'd': 'pendiente de anotar', 'tk': tk, 'n': n, 'p': px, 'm': compra ? -n * px : n * px,
+        'inc': '', 'nota': 'Registrada en la app el $f. Pendiente de anotar en tu registro oficial (operaciones.csv).', 'mes': f.length >= 10 ? f.substring(3) : '', 'pendiente': true});
+    }
+    d['posiciones'] = pos.where((x) => (toD(x['acc']) ?? 0) > 0).toList();
+    d['historial'] = hist;
+    d['efectivo'] = efectivo;
+    d['pendientes'] = ops.length;
   }
 
   // Lee usuario y visibilidad del perfil propio.
@@ -221,6 +270,12 @@ class VhModelo extends ChangeNotifier {
 
   /// Registra una compra (misma tabla que la cartera de la Terminal).
   Future<void> registrarCompra(String tk, double acc, double precio) async {
+    if (admin) {
+      // Victor: queda pendiente hasta anotarla en operaciones.csv.
+      await Supabase.instance.client.from('vh_ops_app').insert({'user_id': Supabase.instance.client.auth.currentUser?.id, 'ticker': tk.toUpperCase(), 'tipo': 'COMPRA', 'acciones': acc, 'precio': precio});
+      await cargar(); await enVivo();
+      return;
+    }
     await PortfolioService.addBuy(tk, pares: acc, precio: precio);
     await cargar(); await enVivo();
   }
@@ -229,6 +284,15 @@ class VhModelo extends ChangeNotifier {
   Future<String?> registrarVenta(String tk, double acc, double precio) async {
     final c = Supabase.instance.client; final uid = c.auth.currentUser?.id;
     if (uid == null) return 'Inicia sesión';
+    if (admin) {
+      // Victor: valida contra su cartera actual y queda pendiente hasta anotarla en operaciones.csv.
+      final p = pos.where((x) => x.tk == tk.toUpperCase()).firstOrNull;
+      if (p == null) return 'No tienes $tk';
+      if (acc > p.acc) return 'Solo tienes ${nf(p.acc, 0)} acciones de $tk';
+      await c.from('vh_ops_app').insert({'user_id': uid, 'ticker': tk.toUpperCase(), 'tipo': 'VENTA', 'acciones': acc, 'precio': precio});
+      await cargar(); await enVivo();
+      return null;
+    }
     final filas = (await c.from('holdings').select().eq('user_id', uid).eq('ticker', tk.toUpperCase()).limit(1)) as List;
     if (filas.isEmpty) return 'No tienes $tk';
     final h = filas.first as Map; final tiene = toD(h['cantidad']) ?? 0;
@@ -434,6 +498,7 @@ class VhModelo extends ChangeNotifier {
         'rsi': rsi, 'sma50': sma(50), 'sma200': sma(200), 'h52': h52, 'l52': l52, 'atr': atr,
         'vrel': prom == 0 ? null : v.last / prom, 'obv': div,
         'spark': c.length > 130 ? c.sublist(n - 130) : c,
+        'spark_f': f.length > 130 ? f.sublist(n - 130) : f,
       };
     } catch (_) {
       // Si falla un símbolo, se queda con el dato del paquete.

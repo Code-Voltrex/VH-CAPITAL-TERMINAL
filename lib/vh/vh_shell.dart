@@ -5,12 +5,13 @@ import 'package:flutter/material.dart';
 // Paleta común.
 import '../theme.dart';
 // Pantalla original de la Terminal (búsqueda, macro, cartera, watchlist, comparador, IA).
-import '../screens/home_screen.dart';
 // Modelo y pestañas de VH Capital.
 import 'vh_model.dart';
 import 'vh_paginas.dart';
 // Buscador de inversores.
 import 'vh_inversores.dart';
+// Mercado y análisis.
+import 'vh_mercado.dart';
 
 /// Barra de navegación con 7 destinos: 6 de VH Capital y la Terminal.
 class VhShell extends StatefulWidget {
@@ -38,7 +39,7 @@ class _VhShellState extends State<VhShell> {
     (Icons.warning_amber_outlined, 'Gatillos'),
     (Icons.manage_search, 'Ranking'),
     (Icons.receipt_long_outlined, 'Historial'),
-    (Icons.candlestick_chart_outlined, 'Terminal'),
+    (Icons.candlestick_chart_outlined, 'Mercado'),
   ];
   // Carga los datos al abrir.
   // Reloj del modo en vivo (cada minuto).
@@ -59,7 +60,8 @@ class _VhShellState extends State<VhShell> {
   // Contenido de la pestaña activa.
   Widget _cuerpo() {
     // La Terminal no depende del paquete de VH Capital.
-    if (_i == 6) return widget.conTerminal ? const HomeScreen() : const Center(child: Text('Terminal (solo en la app instalada)'));
+    // Mercado: buscador y análisis de cualquier activo (Yahoo).
+    if (_i == 6) return ListenableBuilder(listenable: _m, builder: (c, _) => VhMercado(_m));
     // Escucha los cambios del modelo.
     return ListenableBuilder(listenable: _m, builder: (c, _) {
       // Primera carga sin datos: indicador o error.
@@ -92,7 +94,7 @@ class _VhShellState extends State<VhShell> {
     final titulo = Image.asset('assets/vh_logo.png', height: 42);
     return Scaffold(
       // La Terminal trae su propia barra superior.
-      appBar: _i == 6 ? null : AppBar(toolbarHeight: 62, title: titulo, actions: [
+      appBar: AppBar(toolbarHeight: 62, title: titulo, actions: [
         // Buscar inversores y tu perfil público.
         if (widget.conTerminal) IconButton(tooltip: 'Inversores', icon: const Icon(Icons.groups_outlined),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VhInversores(_m)))),

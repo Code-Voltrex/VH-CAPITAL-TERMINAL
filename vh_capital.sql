@@ -1,22 +1,11 @@
--- ============================================================
---  VH Capital Terminal — BASE DE DATOS COMPLETA (todo en uno)
---  Uso: Supabase -> SQL Editor -> New query -> pegar TODO -> Run
---  Crea todo lo que la app necesita y se puede volver a correr sin romper nada.
--- ============================================================
-
--- ################################################################
+-- V.H. Capital: base de datos completa. Copiar TODO (Ctrl+A, Ctrl+C) y pegar en Supabase > SQL Editor > New query > Run.
 --  Terminal: perfiles, cartera, transacciones, watchlist y notas  (de esquema.sql)
--- ################################################################
--- ============================================================
 --  Terminal Alérgico al Negativo — Esquema de base de datos
 --  Plataforma: Supabase (PostgreSQL)
 --  Uso: Supabase  ->  SQL Editor  ->  New query  ->  pegar TODO  ->  Run
 --  Es idempotente: puedes volver a correrlo sin romper nada.
--- ============================================================
 
--- ----------------------------------------------------------------
 -- 1) PERFILES  (extiende la tabla auth.users que crea Supabase)
--- ----------------------------------------------------------------
 create table if not exists public.profiles (
   id              uuid primary key references auth.users(id) on delete cascade,
   email           text,
@@ -30,9 +19,7 @@ create table if not exists public.profiles (
   creado_en       timestamptz default now()
 );
 
--- ----------------------------------------------------------------
 -- 2) CARTERA (posiciones)
--- ----------------------------------------------------------------
 create table if not exists public.holdings (
   id             uuid primary key default gen_random_uuid(),
   user_id        uuid not null references auth.users(id) on delete cascade,
@@ -45,9 +32,7 @@ create table if not exists public.holdings (
 );
 create index if not exists idx_holdings_user on public.holdings(user_id);
 
--- ----------------------------------------------------------------
 -- 3) TRANSACCIONES (Journal DCA: cada compra)
--- ----------------------------------------------------------------
 create table if not exists public.transactions (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null references auth.users(id) on delete cascade,
@@ -60,9 +45,7 @@ create table if not exists public.transactions (
 );
 create index if not exists idx_tx_user on public.transactions(user_id);
 
--- ----------------------------------------------------------------
 -- 4) WATCHLIST (candidatas + alertas)
--- ----------------------------------------------------------------
 create table if not exists public.watchlist (
   id               uuid primary key default gen_random_uuid(),
   user_id          uuid not null references auth.users(id) on delete cascade,
@@ -74,9 +57,7 @@ create table if not exists public.watchlist (
 );
 create index if not exists idx_watch_user on public.watchlist(user_id);
 
--- ----------------------------------------------------------------
 -- 5) NOTAS por activo
--- ----------------------------------------------------------------
 create table if not exists public.notes (
   user_id         uuid not null references auth.users(id) on delete cascade,
   ticker          text not null,
@@ -85,11 +66,9 @@ create table if not exists public.notes (
   primary key (user_id, ticker)
 );
 
--- ================================================================
 --  SEGURIDAD A NIVEL DE FILA (RLS)
 --  Cada usuario solo puede ver y modificar SUS propias filas.
 --  Supabase lo garantiza a nivel de base de datos.
--- ================================================================
 alter table public.profiles      enable row level security;
 alter table public.holdings      enable row level security;
 alter table public.transactions  enable row level security;
@@ -131,10 +110,8 @@ drop policy if exists notes_todo on public.notes;
 create policy notes_todo on public.notes
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
--- ================================================================
 --  CREACIÓN AUTOMÁTICA DEL PERFIL AL REGISTRARSE
 --  Cuando alguien se registra (auth.users), se crea su fila en profiles.
--- ================================================================
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -158,24 +135,16 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- ================================================================
 --  HACERTE ADMINISTRADOR (cuenta maestra)
 --  1) Primero regístrate en la app con TU correo.
 --  2) Luego descomenta y ejecuta esta línea UNA sola vez:
--- ================================================================
 -- update public.profiles set rol = 'admin' where email = 'victor.ahr.94@gmail.com';
 
--- ============================================================
 --  FIN DEL ESQUEMA
--- ============================================================
 
--- ################################################################
 --  Perfil: campos personalizables  (de migracion_perfil.sql)
--- ################################################################
--- ============================================================
 --  Migración: campos de perfil personalizables
 --  Pegar en Supabase → SQL Editor → Run (es idempotente)
--- ============================================================
 alter table public.profiles add column if not exists descripcion text;
 alter table public.profiles add column if not exists enfoque     text;
 alter table public.profiles add column if not exists pais        text;
@@ -183,23 +152,16 @@ alter table public.profiles add column if not exists horizonte   text;
 -- avatar_url y nombre ya existen en el esquema base.
 -- La foto se guarda como imagen comprimida (data URL) en avatar_url.
 
--- ################################################################
 --  Perfil: más campos  (de migracion_perfil2.sql)
--- ################################################################
--- ============================================================
 --  Migración 2: más campos de perfil
 --  Pegar en Supabase → SQL Editor → Run (idempotente)
--- ============================================================
 alter table public.profiles add column if not exists cumple      date;
 alter table public.profiles add column if not exists ciudad      text;
 alter table public.profiles add column if not exists experiencia text;  -- principiante / intermedio / avanzado
 alter table public.profiles add column if not exists riesgo      text;  -- tolerancia: baja / media / alta
 -- (nombre, descripcion, enfoque, pais, horizonte, avatar_url ya existen)
 
--- ################################################################
 --  IA fase 0: consentimiento, consultas y conocimiento  (de ia_fase0.sql)
--- ################################################################
--- ============================================================
 --  IA · FASE 0 — Cimientos de datos para el aprendizaje propio
 --  Plataforma: Supabase (PostgreSQL + pgvector)
 --  Uso: Supabase -> SQL Editor -> New query -> pegar TODO -> Run
@@ -212,14 +174,11 @@ alter table public.profiles add column if not exists riesgo      text;  -- toler
 --   - Base de conocimiento con embeddings (RAG) + búsqueda vectorial.
 --   - RLS: cada usuario solo ve lo suyo; la agregación es server-side.
 --   - Vistas agregadas ANÓNIMAS (inteligencia colectiva).
--- ============================================================
 
 -- Extensión de vectores (embeddings) para el RAG.
 create extension if not exists vector;
 
--- ----------------------------------------------------------------
 -- 1) CONSENTIMIENTO  (sin esto NO se usan los datos del usuario)
--- ----------------------------------------------------------------
 create table if not exists public.ia_consent (
   user_id        uuid primary key references auth.users(id) on delete cascade,
   consentido     boolean not null default false,
@@ -229,9 +188,7 @@ create table if not exists public.ia_consent (
   actualizado_en timestamptz default now()
 );
 
--- ----------------------------------------------------------------
 -- 2) CONSULTAS  (cada pregunta/análisis que hace el usuario)
--- ----------------------------------------------------------------
 create table if not exists public.ia_queries (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid references auth.users(id) on delete set null,
@@ -245,9 +202,7 @@ create index if not exists idx_iaq_user   on public.ia_queries(user_id);
 create index if not exists idx_iaq_ticker on public.ia_queries(ticker);
 create index if not exists idx_iaq_fecha  on public.ia_queries(creado_en);
 
--- ----------------------------------------------------------------
 -- 3) FEEDBACK  (¿fue útil la respuesta? ¿el usuario actuó?)
--- ----------------------------------------------------------------
 create table if not exists public.ia_feedback (
   id        uuid primary key default gen_random_uuid(),
   query_id  uuid references public.ia_queries(id) on delete cascade,
@@ -258,11 +213,9 @@ create table if not exists public.ia_feedback (
 );
 create index if not exists idx_iaf_query on public.ia_feedback(query_id);
 
--- ----------------------------------------------------------------
 -- 4) RESULTADOS DE SEÑALES  (la "verdad" para que la IA aprenda)
 --    Se rellena por un job: compara el precio al dar la señal vs
 --    el precio N días después, y marca si acertó.
--- ----------------------------------------------------------------
 create table if not exists public.ia_outcomes (
   id             uuid primary key default gen_random_uuid(),
   ticker         text not null,
@@ -275,12 +228,10 @@ create table if not exists public.ia_outcomes (
 );
 create index if not exists idx_iao_ticker on public.ia_outcomes(ticker);
 
--- ----------------------------------------------------------------
 -- 5) BASE DE CONOCIMIENTO  (RAG · memoria que crece)
 --    Guarda análisis, noticias, literatura y buenas respuestas como
 --    embeddings. Dimensión 384 = modelo abierto MiniLM (barato y propio).
 --    Si usas otro modelo, cambia la dimensión del vector.
--- ----------------------------------------------------------------
 create table if not exists public.ia_knowledge (
   id         uuid primary key default gen_random_uuid(),
   fuente     text,                 -- 'analisis'|'noticia'|'literatura'|'qa'
@@ -295,9 +246,7 @@ create index if not exists idx_iak_embedding
   on public.ia_knowledge using hnsw (embedding vector_cosine_ops);
 create index if not exists idx_iak_ticker on public.ia_knowledge(ticker);
 
--- ----------------------------------------------------------------
 -- 6) EVENTOS  (inteligencia colectiva: qué hace la gente)
--- ----------------------------------------------------------------
 create table if not exists public.ia_events (
   id        bigserial primary key,
   user_id   uuid references auth.users(id) on delete set null,
@@ -309,9 +258,7 @@ create table if not exists public.ia_events (
 create index if not exists idx_iae_evento on public.ia_events(evento);
 create index if not exists idx_iae_ticker on public.ia_events(ticker);
 
--- ================================================================
 --  SEGURIDAD (RLS)  ·  cada usuario solo ve/inserta lo suyo
--- ================================================================
 alter table public.ia_consent   enable row level security;
 alter table public.ia_queries   enable row level security;
 alter table public.ia_feedback  enable row level security;
@@ -368,10 +315,8 @@ drop policy if exists ia_outcomes_sel on public.ia_outcomes;
 create policy ia_outcomes_sel on public.ia_outcomes
   for select using (auth.role() = 'authenticated');
 
--- ================================================================
 --  BÚSQUEDA VECTORIAL (RAG)  ·  el "recuerda lo parecido"
 --  Devuelve los N fragmentos más similares a un embedding de consulta.
--- ================================================================
 create or replace function public.match_knowledge(
   query_embedding vector(384),
   match_count int default 6,
@@ -389,12 +334,10 @@ language sql stable as $$
   limit match_count;
 $$;
 
--- ================================================================
 --  INTELIGENCIA COLECTIVA (vistas AGREGADAS y ANÓNIMAS)
 --  Nota: consúltalas desde el SERVIDOR (service_role) para agregar a
 --  través de todos los usuarios respetando el consentimiento. No
 --  exponen user_id: solo totales.
--- ================================================================
 
 -- Tickers más buscados (ranking de interés colectivo).
 create or replace view public.v_ia_tickers_populares as
@@ -422,16 +365,11 @@ create or replace view public.v_ia_utilidad as
   group by 1
   order by 1;
 
--- ============================================================
 --  LISTO. Fase 0 = combustible de datos para el modelo propio.
 --  Próximo: sembrar ia_knowledge con tu literatura financiera y
 --  empezar a registrar consultas/feedback desde la app (ai_service).
--- ============================================================
 
--- ################################################################
 --  IA fase 2: señales  (de ia_fase2.sql)
--- ################################################################
--- ============================================================
 --  IA · FASE 2 — Señales propias (registro para el aprendizaje)
 --  Plataforma: Supabase (PostgreSQL)
 --  Requiere haber corrido antes ia_fase0.sql (tabla ia_outcomes).
@@ -441,11 +379,8 @@ create or replace view public.v_ia_utilidad as
 --  guarda aquí con su precio del momento. Un job posterior (outcomes_job.py)
 --  mide el precio N días después y marca el acierto en ia_outcomes.
 --  Con esos aciertos/errores se entrena el modelo propio.
--- ============================================================
 
--- ----------------------------------------------------------------
 --  SEÑALES emitidas (pendientes de evaluar)
--- ----------------------------------------------------------------
 create table if not exists public.ia_signals (
   id             uuid primary key default gen_random_uuid(),
   user_id        uuid references auth.users(id) on delete set null,
@@ -464,10 +399,8 @@ create index if not exists idx_ias_evaluado on public.ia_signals(evaluado);
 create index if not exists idx_ias_ticker   on public.ia_signals(ticker);
 create index if not exists idx_ias_fecha    on public.ia_signals(creado_en);
 
--- ----------------------------------------------------------------
 --  SEGURIDAD (RLS): el usuario inserta/ve las suyas; el job usa
 --  service_role (salta RLS) para leer todas y evaluarlas.
--- ----------------------------------------------------------------
 alter table public.ia_signals enable row level security;
 
 -- Inserta solo señales propias.
@@ -482,15 +415,10 @@ drop policy if exists ia_signals_sel on public.ia_signals;
 create policy ia_signals_sel on public.ia_signals
   for select using (auth.uid() = user_id);
 
--- ============================================================
 --  LISTO. La app registra señales aquí; el job las evalúa y llena
 --  ia_outcomes; luego train_signals.py entrena el modelo propio.
--- ============================================================
 
--- ################################################################
 --  IA fase 3: tendencias y recomendaciones  (de ia_fase3.sql)
--- ################################################################
--- ============================================================
 --  IA · FASE 3 — Recomendación colectiva (funciones agregadas)
 --  Requiere ia_fase0.sql (tabla ia_events).
 --  Idempotente.
@@ -498,11 +426,8 @@ create policy ia_signals_sel on public.ia_signals
 --  Seguridad: son funciones SECURITY DEFINER que agregan a través de TODOS
 --  los usuarios pero devuelven SOLO totales por ticker (nunca datos personales).
 --  El usuario autenticado puede ejecutarlas; no puede leer eventos ajenos.
--- ============================================================
 
--- ----------------------------------------------------------------
 --  1) TENDENCIAS: tickers más buscados por todos (últimos 30 días)
--- ----------------------------------------------------------------
 create or replace function public.ia_trending(limite int default 8)
 -- Devuelve pares (ticker, nº de búsquedas).
 returns table(ticker text, busquedas bigint)
@@ -523,9 +448,7 @@ language sql stable security definer set search_path = public as $$
   limit limite;
 $$;
 
--- ----------------------------------------------------------------
 --  2) PARA TI: tendencias que el usuario actual AÚN no ha tocado
--- ----------------------------------------------------------------
 create or replace function public.ia_recomendar(limite int default 6)
 -- Devuelve (ticker, interés) recomendados para quien llama.
 returns table(ticker text, interes bigint)
@@ -552,9 +475,7 @@ language sql stable security definer set search_path = public as $$
   limit limite;
 $$;
 
--- ----------------------------------------------------------------
 --  3) CO-VISITA: "quienes vieron X también vieron Y" (item-item)
--- ----------------------------------------------------------------
 create or replace function public.ia_covisita(p_ticker text, limite int default 6)
 -- Devuelve (ticker relacionado, veces).
 returns table(ticker text, veces bigint)
@@ -578,23 +499,16 @@ language sql stable security definer set search_path = public as $$
   limit limite;
 $$;
 
--- ----------------------------------------------------------------
 --  Permisos: los usuarios autenticados pueden ejecutar estas funciones
 --  (devuelven solo agregados anónimos).
--- ----------------------------------------------------------------
 grant execute on function public.ia_trending(int)          to authenticated;
 grant execute on function public.ia_recomendar(int)         to authenticated;
 grant execute on function public.ia_covisita(text, int)     to authenticated;
 
--- ============================================================
 --  LISTO. La app llama a estas funciones (RPC) para mostrar
 --  "Tendencias" y "Para ti" sin exponer datos de ningún usuario.
--- ============================================================
 
--- ################################################################
 --  IA fase 4: registro de modelos  (de ia_fase4.sql)
--- ################################################################
--- ============================================================
 --  IA · FASE 4 — MLOps (registro de modelos + monitoreo)
 --  Requiere ia_fase0.sql (para el patrón de RLS y tipos).
 --  Idempotente.
@@ -604,14 +518,11 @@ grant execute on function public.ia_covisita(text, int)     to authenticated;
 --    - marcar UNA sola versión como ACTIVA (feature flag),
 --    - registrar métricas de monitoreo en el tiempo (drift/performance),
 --    - exponer al cliente solo lo mínimo y de forma segura.
--- ============================================================
 
 -- Extensión para generar UUIDs (por si el proyecto aún no la tiene).
 create extension if not exists "pgcrypto";
 
--- ----------------------------------------------------------------
 --  1) REGISTRO DE MODELOS: una fila por versión entrenada
--- ----------------------------------------------------------------
 create table if not exists public.ia_model_registry (
   -- Identificador único de la versión del modelo.
   id uuid primary key default gen_random_uuid(),
@@ -647,10 +558,8 @@ create unique index if not exists ia_model_registry_modelo_version
 create index if not exists ia_model_registry_activo
   on public.ia_model_registry(modelo, activo);
 
--- ----------------------------------------------------------------
 --  2) GARANTÍA: como máximo UN modelo activo por nombre
 --     (trigger que apaga las demás versiones al activar una)
--- ----------------------------------------------------------------
 -- Función que, al marcar una fila como activa, desactiva las hermanas.
 create or replace function public.ia_solo_un_activo()
 -- Devuelve el registro nuevo (trigger de fila).
@@ -677,9 +586,7 @@ create trigger trg_ia_solo_un_activo
   before insert or update on public.ia_model_registry
   for each row execute function public.ia_solo_un_activo();
 
--- ----------------------------------------------------------------
 --  3) MONITOREO: métricas en el tiempo (drift + performance en vivo)
--- ----------------------------------------------------------------
 create table if not exists public.ia_metrics_log (
   -- Identificador de la medición.
   id uuid primary key default gen_random_uuid(),
@@ -705,10 +612,8 @@ create table if not exists public.ia_metrics_log (
 create index if not exists ia_metrics_log_modelo_metrica
   on public.ia_metrics_log(modelo, metrica, creado_en desc);
 
--- ----------------------------------------------------------------
 --  4) RLS: escritura solo desde el servidor (service_role);
 --     el cliente solo LEE lo mínimo del modelo activo.
--- ----------------------------------------------------------------
 -- Activa RLS en el registro de modelos.
 alter table public.ia_model_registry enable row level security;
 -- Activa RLS en el log de métricas.
@@ -726,10 +631,8 @@ create policy ia_model_lectura_activo on public.ia_model_registry
 --  bypassa RLS, escribe en estas tablas desde el servidor. El cliente
 --  nunca puede insertar ni modificar versiones ni métricas.)
 
--- ----------------------------------------------------------------
 --  5) RPC: el cliente pregunta "¿hay modelo activo y aprobado?"
 --     Devuelve solo metadatos seguros (nunca el artefacto).
--- ----------------------------------------------------------------
 create or replace function public.ia_modelo_activo(p_modelo text default 'senales')
 -- Devuelve version + métricas del modelo activo (o nada si no hay).
 returns table(version text, algoritmo text, auc numeric, exactitud numeric)
@@ -746,14 +649,10 @@ $$;
 -- El cliente autenticado puede consultar si hay modelo activo.
 grant execute on function public.ia_modelo_activo(text) to authenticated;
 
--- ============================================================
 --  LISTO. El servidor (service_role) registra versiones y métricas;
 --  la app solo ve la versión ACTIVA y APROBADA (feature flag + guardrail).
--- ============================================================
 
--- ################################################################
 --  VH CAPITAL: datos de tu cartera (solo los lee el admin)
--- ################################################################
 -- 1) Paquete de datos (una sola fila, id = 1) que sube «_build app vh.py».
 create table if not exists public.vh_snapshot (
   id          int primary key default 1 check (id = 1),
@@ -799,14 +698,11 @@ $$;
 revoke all on function public.vh_subir(text, jsonb) from public;
 grant execute on function public.vh_subir(text, jsonb) to anon, authenticated;
 
-
 alter table public.profiles add column if not exists usuario text;
 alter table public.profiles add column if not exists cartera_publica boolean not null default false;
 
--- ################################################################
 --  ADMINISTRADOR: tu cuenta (victor.ahr.94@gmail.com) queda como admin
 --  ahora si ya existe, o en el momento en que te registres en la app.
--- ################################################################
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -847,10 +743,39 @@ drop trigger if exists trg_proteger_rol on public.profiles;
 create trigger trg_proteger_rol before update on public.profiles
   for each row execute function public.proteger_rol();
 
-
--- ################################################################
 --  V.H. CAPITAL PARA TODOS: usuario, cartera pública en %, tesis propias y ranking compartido
--- ################################################################
+-- Compras y ventas que Victor registra en la app: se ven al instante como «pendientes» hasta anotarlas en operaciones.csv.
+create table if not exists public.vh_ops_app (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  ticker text not null,
+  tipo text not null check (tipo in ('COMPRA', 'VENTA')),
+  acciones numeric not null check (acciones > 0),
+  precio numeric not null check (precio > 0),
+  fecha date not null default (now() at time zone 'America/Santiago')::date,
+  registrada boolean not null default false,
+  creado timestamptz not null default now()
+);
+alter table public.vh_ops_app enable row level security;
+drop policy if exists vh_ops_propias on public.vh_ops_app;
+create policy vh_ops_propias on public.vh_ops_app for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on public.vh_ops_app to authenticated;
+
+-- Lectura de las pendientes desde GitHub (con el token de subida), para anotarlas en operaciones.csv.
+create or replace function public.vh_pendientes(p_token text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare t text;
+begin
+  select valor into t from public.vh_config where clave = 'token_subida';
+  if t is null or p_token is distinct from t then raise exception 'token inválido'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('fecha', to_char(o.fecha, 'DD-MM-YYYY'), 'tipo', o.tipo, 'ticker', o.ticker,
+            'acciones', o.acciones, 'precio', o.precio, 'creado', o.creado) order by o.creado)
+     from public.vh_ops_app o join public.profiles p on p.id = o.user_id
+    where p.rol = 'admin' and not o.registrada), '[]'::jsonb);
+end; $$;
+revoke all on function public.vh_pendientes(text) from public;
+grant execute on function public.vh_pendientes(text) to anon, authenticated;
+
 alter table public.profiles add column if not exists usuario text;
 alter table public.profiles add column if not exists cartera_publica boolean not null default false;
 create unique index if not exists idx_profiles_usuario on public.profiles (lower(usuario));
@@ -913,6 +838,13 @@ begin
              from jsonb_array_elements(coalesce(p_data->'posiciones', '[]'::jsonb)) x where x->'ve' is not null and x->>'ve' <> 'null')
     ), now())
     on conflict (id) do update set data = excluded.data, actualizado = now();
+  -- Operaciones hechas en la app por el admin que ya aparecen en su registro oficial: quedan anotadas.
+  update public.vh_ops_app o set registrada = true
+   where not o.registrada
+     and exists (select 1 from jsonb_array_elements(coalesce(p_data->'historial', '[]'::jsonb)) h
+                  where upper(h->>'tk') = upper(o.ticker) and h->>'t' = o.tipo
+                    and abs((h->>'n')::numeric - o.acciones) < 0.0001 and h->>'f' = to_char(o.fecha, 'DD-MM-YYYY')
+                    and coalesce((h->>'pendiente')::boolean, false) = false);
   return now();
 end; $$;
 revoke all on function public.vh_subir(text, jsonb) from public;
