@@ -199,7 +199,7 @@ class _GraficoPainter extends CustomPainter {
       cv.drawCircle(Offset(x(k), y(c[k])), 4.5, Paint()..color = AppColors.bg..style = PaintingStyle.stroke..strokeWidth = 1.5);
       final lineas = <String>[
         if (g.t != null && g.t!.length == n) fechaCorta(g.t![k], intradia: g.intradia) + (g.intradia ? '' : ' ${g.t![k].year}'),
-        '${g.moneda}${nf(c[k])}  ${pct(c[k] / b - 1, 2)}',
+        '${g.moneda}${nf(c[k])}  ${pct(c[k] / b - 1, 2)} ${g.base != null ? 'vs cierre anterior' : 'en el período'}',
         if (g.sma50 != null && g.sma50!.length == n && g.sma50![k] != null) 'Media 50: ${nf(g.sma50![k])}',
         if (g.sma200 != null && g.sma200!.length == n && g.sma200![k] != null) 'Media 200: ${nf(g.sma200![k])}',
         if (hayVol) 'Volumen: ${volCorto(g.v![k])}',

@@ -105,7 +105,7 @@ class Mercado {
 
   // Tipo en español.
   static String _tipo(String t) => const {'EQUITY': 'Acción', 'ETF': 'ETF', 'CRYPTOCURRENCY': 'Cripto', 'INDEX': 'Índice', 'CURRENCY': 'Divisa',
-        'FUTURE': 'Materia prima', 'MUTUALFUND': 'Fondo'}[t] ?? t;
+        'FUTURE': 'Futuro', 'MUTUALFUND': 'Fondo'}[t] ?? t;
 
   /// Indicadores con velas diarias: RSI 14 (Wilder), medias 50/200, ATR 14, volumen relativo, 52 semanas y rendimientos.
   static Map<String, double?> indicadores(Serie s) {
@@ -123,8 +123,14 @@ class Mercado {
     // Medias simples.
     double? sma(int k) => n >= k ? c.sublist(n - k).reduce((a, b) => a + b) / k : null;
     out['sma50'] = sma(50); out['sma200'] = sma(200);
-    // 52 semanas (252 sesiones).
-    final i52 = math.max(0, n - 252);
+    // Índice del último cierre con fecha ≤ hace «dias» días (por calendario: sirve igual para acciones y cripto, que cotiza los 7 días).
+    int desde(int dias) {
+      final lim = s.t.last.subtract(Duration(days: dias));
+      final k = s.t.lastIndexWhere((d) => !d.isAfter(lim));
+      return k;
+    }
+    // 52 semanas.
+    final k52 = desde(365), i52 = k52 < 0 ? 0 : k52 + 1;
     out['h52'] = h.sublist(i52).reduce(math.max); out['l52'] = l.sublist(i52).reduce(math.min);
     // ATR 14.
     if (n > 15) {
@@ -139,9 +145,9 @@ class Mercado {
       out['vrel'] = prom == 0 ? null : v.last / prom;
       out['vprom'] = prom;
     }
-    // Rendimientos: 1 mes (21 sesiones), 6 meses (126), 1 año (252) y en lo que va del año.
-    double? ret(int k) => n > k ? c.last / c[n - 1 - k] - 1 : null;
-    out['r1m'] = ret(21); out['r6m'] = ret(126); out['r1a'] = ret(math.min(252, n - 1));
+    // Rendimientos por calendario: 1 mes, 6 meses, 1 año y en lo que va del año.
+    double? ret(int dias) { final k = desde(dias); return k < 0 ? null : c.last / c[k] - 1; }
+    out['r1m'] = ret(30); out['r6m'] = ret(182); out['r1a'] = ret(365);
     final y0 = s.t.lastIndexWhere((d) => d.year < s.t.last.year);
     out['rytd'] = y0 >= 0 ? c.last / c[y0] - 1 : null;
     return out;
@@ -152,7 +158,7 @@ class Mercado {
 const _mercadoHoy = [
   ('S&P 500', '^GSPC', 0), ('Nasdaq', '^IXIC', 0), ('Dow Jones', '^DJI', 0), ('VIX', '^VIX', 2),
   ('Dólar/CLP', 'CLP=X', 1), ('DXY', 'DX-Y.NYB', 2), ('Bono 10 años', '^TNX', 2), ('Oro', 'GC=F', 0),
-  ('Petróleo', 'CL=F', 2), ('Bitcoin', 'BTC-USD', 0), ('Ethereum', 'ETH-USD', 0), ('IPSA Chile', '^IPSA', 0),
+  ('Petróleo', 'CL=F', 2), ('Bitcoin', 'BTC-USD', 0), ('Ethereum', 'ETH-USD', 0), ('Russell 2000', '^RUT', 0),
 ];
 
 /// Pestaña «Mercado»: buscador, mercado de hoy y tu seguimiento.
@@ -378,7 +384,8 @@ class _VhAnalisisState extends State<VhAnalisis> {
   // 1 año a partir de la serie diaria de 2 años (sin pedirla de nuevo).
   Serie? _recorte(Serie? s) {
     if (s == null) return null;
-    final i = math.max(0, s.c.length - 252);
+    final lim = s.t.last.subtract(const Duration(days: 365));
+    final i = math.max(0, s.t.indexWhere((d) => d.isAfter(lim)));
     return Serie(s.sym, s.nombre, s.moneda, s.bolsa, s.tipo, s.t.sublist(i), s.h.sublist(i), s.l.sublist(i), s.c.sublist(i), s.v.sublist(i), s.precio, s.previo, s.abierto);
   }
 
