@@ -4,11 +4,11 @@
 #endif
 [Setup]
 AppId={{7E3C2B6A-5F1D-4C8E-9A2B-VHCAPITAL0001}
-AppName=VH Capital
+AppName=V.H. Capital
 AppVersion={#Version}
-AppPublisher=VH Capital · Víctor Henríquez
+AppPublisher=V.H. Capital · Víctor Henríquez
 DefaultDirName={localappdata}\VH Capital
-DefaultGroupName=VH Capital
+DefaultGroupName=V.H. Capital
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 OutputDir=..
@@ -29,8 +29,13 @@ Name: "escritorio"; Description: "Crear ícono en el Escritorio"; Flags: checked
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{group}\VH Capital"; Filename: "{app}\VHCapital.exe"
-Name: "{userdesktop}\VH Capital"; Filename: "{app}\VHCapital.exe"; Tasks: escritorio
+Name: "{group}\V.H. Capital"; Filename: "{app}\VHCapital.exe"
+Name: "{userdesktop}\V.H. Capital"; Filename: "{app}\VHCapital.exe"; Tasks: escritorio
+
+; Borra los accesos directos con el nombre anterior («VH Capital») al actualizar.
+[InstallDelete]
+Type: files; Name: "{userdesktop}\VH Capital.lnk"
+Type: filesandordirs; Name: "{userprograms}\VH Capital"
 
 [Run]
-Filename: "{app}\VHCapital.exe"; Description: "Abrir VH Capital"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\VHCapital.exe"; Description: "Abrir V.H. Capital"; Flags: nowait postinstall skipifsilent

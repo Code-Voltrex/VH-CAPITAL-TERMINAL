@@ -31,7 +31,7 @@ jobs:
       - name: Nombre, permisos y enlaces de la app
         run: |
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's/android:label="[^"]*"/android:label="VH Capital"/' $M
+          sed -i 's/android:label="[^"]*"/android:label="V.H. Capital"/' $M
           sed -i 's#<manifest xmlns:android="http://schemas.android.com/apk/res/android">#&\n    <uses-permission android:name="android.permission.INTERNET"/>#' $M
           sed -i 's#<queries>#&\n        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>#' $M
           grep -n "INTERNET\|label\|scheme" $M
@@ -70,8 +70,8 @@ jobs:
         shell: pwsh
         run: |
           (Get-Content windows/CMakeLists.txt) -replace 'set\(BINARY_NAME "alergico_al_negativo"\)', 'set(BINARY_NAME "VHCapital")' | Set-Content windows/CMakeLists.txt
-          (Get-Content windows/runner/main.cpp) -replace 'L"alergico_al_negativo"', 'L"VH Capital"' | Set-Content windows/runner/main.cpp
-          (Get-Content windows/runner/Runner.rc) -replace '"alergico_al_negativo"', '"VH Capital"' | Set-Content windows/runner/Runner.rc
+          (Get-Content windows/runner/main.cpp) -replace 'L"alergico_al_negativo"', 'L"V.H. Capital"' | Set-Content windows/runner/main.cpp
+          (Get-Content windows/runner/Runner.rc) -replace '"alergico_al_negativo"', '"V.H. Capital"' | Set-Content windows/runner/Runner.rc
       - run: flutter pub get
       - name: Ícono VH Capital
         shell: pwsh
@@ -121,10 +121,10 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v2.0.${{ github.run_number }}
-          name: VH Capital Terminal 2.0.${{ github.run_number }}
+          name: V.H. Capital 2.0.${{ github.run_number }}
           body: |
             **Android:** descarga el archivo .apk en el teléfono y tócalo para instalar (acepta «instalar apps de origen desconocido»).
-            **Windows:** descarga «VH Capital Instalador» y ejecútalo; crea el ícono en el Escritorio y en Inicio.
+            **Windows:** descarga «VH-Capital-Instalador-Windows» y ejecútalo; crea el ícono en el Escritorio y en Inicio.
           files: salida/*
       - name: Guardar los instaladores en la rama «instaladores»
         run: |

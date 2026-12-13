@@ -87,7 +87,7 @@ class _VhShellState extends State<VhShell> {
     final ancho = MediaQuery.of(context).size.width >= 900;
     // Título «VH Capital» con «Capital» en verde.
     final titulo = Text.rich(TextSpan(children: [
-      const TextSpan(text: 'VH ', style: TextStyle(fontWeight: FontWeight.w800)),
+      const TextSpan(text: 'V.H. ', style: TextStyle(fontWeight: FontWeight.w800)),
       TextSpan(text: 'Capital', style: TextStyle(fontWeight: FontWeight.w800, color: hexColor('1FB84C'))),
     ]), style: const TextStyle(fontSize: 18));
     return Scaffold(

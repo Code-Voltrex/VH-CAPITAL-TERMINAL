@@ -43,7 +43,7 @@ class AlergicoApp extends StatelessWidget {
     // MaterialApp provee navegación, tema y estructura base.
     return MaterialApp(
       // Título de la app (usado por el SO en algunas vistas).
-      title: 'VH Capital Terminal',
+      title: 'V.H. Capital',
       // Oculta la cinta "debug" en la esquina.
       debugShowCheckedModeBanner: false,
       // Aplica el tema oscuro definido en theme.dart.

@@ -33,7 +33,7 @@ class MarcaVH extends StatelessWidget {
           // Logo monograma.
           Image.asset('assets/vh_logo.png', height: 32),
           // Firma.
-          const Text('VH Capital · Víctor Henríquez', style: TextStyle(color: AppColors.mut, fontSize: 13.5)),
+          const Text('V.H. Capital · Víctor Henríquez', style: TextStyle(color: AppColors.mut, fontSize: 13.5)),
           // Instagram.
           InkWell(onTap: () => _abrir('https://www.instagram.com/l_voltrex_l'),
               child: const Text('Instagram @l_voltrex_l', style: TextStyle(color: Color(0xFF6FB3FF), fontSize: 13.5))),
