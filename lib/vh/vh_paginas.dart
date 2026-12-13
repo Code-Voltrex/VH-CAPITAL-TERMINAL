@@ -182,7 +182,7 @@ class _VhInicioState extends State<VhInicio> {
           Expanded(child: Nota('confianza ${n['conf'] ?? '—'} · del ${n['fecha'] ?? '—'}'))]),
         if (despues.isNotEmpty) Aviso('Este veredicto es anterior a ${despues.length} operaciones (la última, el ${m.d?['ult_op']}). La cartera cambió: pide un análisis de cartera nuevo antes de usar este plan.', color: AppColors.down),
         const SizedBox(height: 6),
-        Text('${n['rec'] ?? ''}', style: const TextStyle(fontSize: 13)),
+        TextoPlegable('${n['rec'] ?? ''}'),
         ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Datos del veredicto', style: TextStyle(fontSize: 13, color: Color(0xFF6FB3FF))),
             children: [Text('${n['motivo'] ?? ''}', style: const TextStyle(fontSize: 13, color: AppColors.mut))]),
       ])),
@@ -255,37 +255,16 @@ class VhCartera extends StatelessWidget {
     for (final p in m.pos) { sec[p.s('sec') ?? 'Sin sector'] = (sec[p.s('sec') ?? 'Sin sector'] ?? 0) + p.valor; }
     final secs = sec.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     return pagina(m, [
-      // Botón de precios en vivo.
-      Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
-        FilledButton.icon(onPressed: () => m.enVivo(forzarCandidatas: true), icon: const Icon(Icons.bolt, size: 18), label: const Text('Actualizar ahora')),
-        const SizedBox(width: 10),
-        const Expanded(child: Nota('Precio, valor, ganancia, descuento y técnico se actualizan solos al abrir la app y cada minuto (Yahoo). Valor esperado, gatillos y veredicto: del último análisis.')),
-      ])),
-      // Usuarios: registran sus compras y ventas aquí (la cartera de Victor sale de sus archivos).
+      // Acciones rápidas: precios al instante, compra y venta.
       Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 8, runSpacing: 8, children: [
-        OutlinedButton.icon(onPressed: () => dialogoOperacion(context, m, true), icon: const Icon(Icons.add, size: 18), label: const Text('Registrar compra')),
-        OutlinedButton.icon(onPressed: m.pos.isEmpty ? null : () => dialogoOperacion(context, m, false), icon: const Icon(Icons.remove, size: 18), label: const Text('Registrar venta')),
+        FilledButton.icon(onPressed: () => m.enVivo(forzarCandidatas: true), icon: const Icon(Icons.bolt, size: 18), label: const Text('Actualizar')),
+        OutlinedButton.icon(onPressed: () => dialogoOperacion(context, m, true), icon: const Icon(Icons.add, size: 18), label: const Text('Compra')),
+        OutlinedButton.icon(onPressed: m.pos.isEmpty ? null : () => dialogoOperacion(context, m, false), icon: const Icon(Icons.remove, size: 18), label: const Text('Venta')),
       ])),
+      const Padding(padding: EdgeInsets.only(top: 6), child: Nota('Precios y técnico en vivo (Yahoo, cada minuto). Valor esperado, gatillos y veredicto: del último análisis. Toca una posición para ver su análisis completo.')),
       if (m.pos.isEmpty) const Aviso('Todavía no hay posiciones. Toca «Registrar compra» con el ticker, las acciones y el precio que pagaste.'),
-      const Titulo('Pesos'),
-      Panel(child: Wrap(spacing: 18, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        // Dona de pesos por posición.
-        Dona(m.pos.map((p) => p.valor).toList(), m.pos.map((p) => p.color).toList()),
-        // Leyenda.
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: m.pos.map((p) => Padding(padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 10, height: 10, color: p.color), const SizedBox(width: 6), Text('${p.tk} ${nf(v == 0 ? 0 : p.valor / v * 100, 1)}%', style: const TextStyle(fontSize: 13))]))).toList()),
-        // Barras por sector.
-        SizedBox(width: 300, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Nota('Por sector (informativo, sin topes)'),
-          for (var i = 0; i < secs.length; i++) ...[
-            Row(children: [Expanded(child: Text(secs[i].key, style: const TextStyle(fontSize: 13))), Text('${nf(secs[i].value / v * 100, 1)}%', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))]),
-            Padding(padding: const EdgeInsets.only(top: 3, bottom: 8), child: ClipRRect(borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(value: secs[i].value / v, minHeight: 8, backgroundColor: AppColors.head, color: _pal[i % _pal.length]))),
-          ],
-        ])),
-      ])),
       const Titulo('Posiciones'),
-      Nota('Costos y cantidades: ${m.d?['fuente_pos'] ?? ''}. Valor esperado: DCF del método V.H. Capital (solo acciones analizadas). Línea punteada del gráfico = tu costo.'),
+      Nota('Costos y cantidades: ${m.d?['fuente_pos'] ?? ''}. Línea azul punteada = tu costo; toca o arrastra el gráfico para ver cada día.'),
       // Una tarjeta por posición.
       ...m.pos.map((p) {
         // Caída desde el máximo de 52 semanas.
@@ -330,6 +309,23 @@ class VhCartera extends StatelessWidget {
           ]),
         ])));
       }),
+      const Titulo('Pesos'),
+      Panel(child: Wrap(spacing: 18, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        // Dona de pesos por posición.
+        Dona(m.pos.map((p) => p.valor).toList(), m.pos.map((p) => p.color).toList(), tam: 120),
+        // Leyenda.
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: m.pos.map((p) => Padding(padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 10, height: 10, color: p.color), const SizedBox(width: 6), Text('${p.tk} ${nf(v == 0 ? 0 : p.valor / v * 100, 1)}%', style: const TextStyle(fontSize: 13))]))).toList()),
+        // Barras por sector.
+        SizedBox(width: 300, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Nota('Por sector (informativo, sin topes)'),
+          for (var i = 0; i < secs.length; i++) ...[
+            Row(children: [Expanded(child: Text(secs[i].key, style: const TextStyle(fontSize: 13))), Text('${nf(secs[i].value / v * 100, 1)}%', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))]),
+            Padding(padding: const EdgeInsets.only(top: 3, bottom: 8), child: ClipRRect(borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(value: secs[i].value / v, minHeight: 8, backgroundColor: AppColors.head, color: _pal[i % _pal.length]))),
+          ],
+        ])),
+      ])),
       const Nota('Los precios de venta no son alertas: antes de vender se recalcula el DCF del día y se exige RSI ≥ 70 o fase 3 de Weinstein, más la ficha ética.'),
     ]);
   }

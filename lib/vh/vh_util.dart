@@ -247,14 +247,49 @@ class Grilla extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(builder: (c, k) {
         // Columnas: 4 si hay espacio, si no 2.
         final cols = k.maxWidth > 640 ? 4 : 2;
-        // Ancho de cada celda descontando separaciones.
-        final w = (k.maxWidth - (cols - 1) * 10) / cols;
-        // Celdas que fluyen en filas.
-        return Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: hijos.map((h) => SizedBox(width: w, child: h)).toList());
+        // Filas con celdas de igual alto (se ve ordenado aunque los textos tengan largos distintos).
+        final filas = <Widget>[];
+        for (var i = 0; i < hijos.length; i += cols) {
+          final fila = hijos.sublist(i, i + cols > hijos.length ? hijos.length : i + cols);
+          filas.add(IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var j = 0; j < cols; j++) ...[
+              if (j > 0) const SizedBox(width: 10),
+              Expanded(child: j < fila.length ? fila[j] : const SizedBox.shrink()),
+            ],
+          ])));
+        }
+        return Column(children: filas);
       });
+}
+
+/// Texto largo plegable: muestra unas líneas y «Ver todo».
+class TextoPlegable extends StatefulWidget {
+  // Texto y líneas visibles al inicio.
+  final String texto;
+  final int lineas;
+  // Constructor.
+  const TextoPlegable(this.texto, {super.key, this.lineas = 4});
+  @override
+  State<TextoPlegable> createState() => _TextoPlegableState();
+}
+
+class _TextoPlegableState extends State<TextoPlegable> {
+  // ¿Abierto?
+  bool _abierto = false;
+  @override
+  Widget build(BuildContext context) {
+    const estilo = TextStyle(fontSize: 13, height: 1.35);
+    return LayoutBuilder(builder: (c, k) {
+      // ¿Cabe sin plegar?
+      final tp = TextPainter(text: TextSpan(text: widget.texto, style: estilo), maxLines: widget.lineas, textDirection: TextDirection.ltr)..layout(maxWidth: k.maxWidth);
+      if (!tp.didExceedMaxLines) return Text(widget.texto, style: estilo);
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(widget.texto, style: estilo, maxLines: _abierto ? null : widget.lineas, overflow: _abierto ? null : TextOverflow.ellipsis),
+        TextButton(style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 30)), onPressed: () => setState(() => _abierto = !_abierto),
+            child: Text(_abierto ? 'Ver menos' : 'Ver todo')),
+      ]);
+    });
+  }
 }
 
 /// Mini gráfico de línea (sparkline) con línea de referencia opcional.
