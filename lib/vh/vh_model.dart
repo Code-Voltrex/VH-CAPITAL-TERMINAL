@@ -14,6 +14,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 // Proxy de datos de la Terminal (respaldo para la web).
 import '../services/api_client.dart';
+// Registro de compras de la Terminal (cartera de cada usuario).
+import '../services/portfolio_service.dart';
 // Utilidades de números.
 import 'vh_util.dart';
 
@@ -63,6 +65,13 @@ class Pos {
 
 /// Estado compartido del módulo (lo escuchan todas las pestañas).
 class VhModelo extends ChangeNotifier {
+  // ¿Es la cuenta de Victor (rol admin)? Su V.H. Capital sale de sus archivos; la de los demás, de sus operaciones en la app.
+  final bool admin;
+  // Constructor.
+  VhModelo({this.admin = true});
+  // Usuario público y si muestra su cartera en el buscador (solo cuentas no admin; el admin también puede cambiarlo).
+  String? usuario;
+  bool carteraPublica = false;
   // Paquete de datos completo (null mientras carga).
   Map<String, dynamic>? d;
   // Fecha de subida a Supabase.
@@ -107,22 +116,22 @@ class VhModelo extends ChangeNotifier {
     // Abre las preferencias locales.
     _sp ??= await SharedPreferences.getInstance();
     // Si hay copia local y aún no hay datos, la muestra de inmediato.
-    final cache = _sp!.getString(_kCache);
+    final uid = Supabase.instance.client.auth.currentUser?.id ?? 'demo';
+    // Caché propia de cada cuenta (dos personas en el mismo teléfono no se mezclan).
+    final kCache = '${_kCache}_$uid';
+    final cache = _sp!.getString(kCache);
     if (d == null && cache != null) _aplicar(jsonDecode(cache), local: true);
     try {
-      // Pide la fila única de vh_snapshot (RLS: solo la ve el admin).
-      final fila = await Supabase.instance.client
-          .from('vh_snapshot')
-          .select('data, actualizado')
-          .eq('id', 1)
-          .maybeSingle();
-      // Sin fila: aún no se subió nada.
-      if (fila == null) {
+      // Perfil público (usuario y visibilidad).
+      await _leerPerfil(uid);
+      // Admin: paquete de sus archivos; resto: armado con sus operaciones en la app.
+      final paquete = admin ? await _paqueteAdmin() : await _paqueteUsuario(uid);
+      // Sin datos: aún no se subió nada.
+      if (paquete == null) {
         error = 'Todavía no hay datos subidos. Pide en el chat «actualiza la app».';
       } else {
         // Guarda la copia local con su fecha.
-        final paquete = {'data': fila['data'], 'actualizado': fila['actualizado']};
-        await _sp!.setString(_kCache, jsonEncode(paquete));
+        await _sp!.setString(kCache, jsonEncode(paquete));
         // Aplica los datos nuevos.
         _aplicar(paquete, local: false);
       }
@@ -134,6 +143,135 @@ class VhModelo extends ChangeNotifier {
     // Termina la carga.
     cargando = false;
     notifyListeners();
+  }
+
+  // Paquete del admin: fila única de vh_snapshot (RLS: solo la ve el admin).
+  Future<Map<String, dynamic>?> _paqueteAdmin() async {
+    final fila = await Supabase.instance.client.from('vh_snapshot').select('data, actualizado').eq('id', 1).maybeSingle();
+    return fila == null ? null : {'data': fila['data'], 'actualizado': fila['actualizado']};
+  }
+
+  // Lee usuario y visibilidad del perfil propio.
+  Future<void> _leerPerfil(String uid) async {
+    try {
+      final p = await Supabase.instance.client.from('profiles').select('usuario, cartera_publica').eq('id', uid).maybeSingle();
+      usuario = p?['usuario'] as String?;
+      carteraPublica = p?['cartera_publica'] == true;
+    } catch (_) {
+      // Sin columnas nuevas (SQL sin correr): el buscador queda oculto.
+    }
+  }
+
+  // Fecha AAAA-MM-DD → DD-MM-AAAA.
+  static String _dmy(String iso) { final x = iso.split('-'); return x.length == 3 ? '${x[2]}-${x[1]}-${x[0]}' : iso; }
+  // Colores para las posiciones de otros usuarios (los de Victor vienen de sus archivos).
+  static const _paleta = ['#6FB3FF', '#E3B341', '#3FB950', '#C724B1', '#00BCD4', '#F85149', '#A67C52', '#8ED1FC', '#9CC9FF', '#B8860B'];
+
+  // Paquete de otro usuario: ranking compartido + su cartera, operaciones y tesis guardadas en la app.
+  Future<Map<String, dynamic>?> _paqueteUsuario(String uid) async {
+    final c = Supabase.instance.client;
+    // Ranking, macro y contexto compartidos por V.H. Capital.
+    final pub = await c.from('vh_publico').select('data, actualizado').eq('id', 1).maybeSingle();
+    final dp = Map<String, dynamic>.from((pub?['data'] as Map?) ?? {});
+    // Sus posiciones, operaciones y tesis.
+    final hs = (await c.from('holdings').select().eq('user_id', uid)) as List;
+    final txs = (await c.from('transactions').select().eq('user_id', uid).order('fecha', ascending: false)) as List;
+    final tes = (await c.from('vh_tesis').select().eq('user_id', uid)) as List;
+    // Valor esperado: el del DCF de Victor si la tiene en cartera; si no, el del ranking.
+    final veV = Map<String, dynamic>.from((dp['ve'] as Map?) ?? {});
+    final rk = {for (final r in ((dp['ranking'] as List?) ?? [])) (r as Map)['tk']: r};
+    final posiciones = <Map<String, dynamic>>[];
+    var i = 0;
+    for (final h in hs) {
+      final m = h as Map;
+      final acc = toD(m['cantidad']) ?? 0;
+      if (acc <= 0) continue;
+      final tk = '${m['ticker']}'.toUpperCase();
+      final vv = veV[tk] as Map?;
+      posiciones.add({
+        'tk': tk, 'e': m['nombre'] ?? rk[tk]?['e'] ?? '', 'acc': acc, 'costo': toD(m['precio_compra']) ?? 0,
+        'color': _paleta[i++ % _paleta.length], 'sec': m['sector'] ?? '', 'factor': '',
+        've': vv?['ve'] ?? rk[tk]?['ve'], 've_fecha': vv?['fecha'] ?? (rk[tk] != null ? 'ranking ${dp['corte_rk'] ?? ''}' : null),
+      });
+    }
+    // Operaciones con el mismo formato del historial de Victor.
+    final historial = [for (final t in txs) () {
+      final m = t as Map; final n = toD(m['pares']) ?? 0, px = toD(m['precio']) ?? 0, f = _dmy('${m['fecha']}');
+      return {'f': f, 't': n < 0 ? 'VENTA' : 'COMPRA', 'd': n < 0 ? 'venta' : 'compra', 'tk': m['ticker'], 'n': n.abs(), 'p': px,
+              'm': -n * px, 'inc': '', 'nota': m['nota'] ?? '', 'mes': f.length >= 10 ? f.substring(3) : ''};
+    }()];
+    // Tesis y gatillos: una ficha por posición (vacía si aún no la escribe).
+    final tmap = {for (final t in tes) (t as Map)['ticker']: t};
+    final fichas = [for (final p in posiciones) {
+      'tk': p['tk'], 'e': p['e'], 'estado': 'ABIERTA', 'tesis': tmap[p['tk']]?['tesis'],
+      'g': (tmap[p['tk']]?['gatillos'] as List?) ?? [], 'no': tmap[p['tk']]?['no_invalida'], 'propia': true,
+    }];
+    // Dólar del día desde el mercado compartido.
+    final usdclp = toD(((dp['macro'] as Map?)?['USD/CLP'] as Map?)?['px']);
+    final ahora = DateTime.now();
+    final hoy = '${_dd(ahora.day)}-${_dd(ahora.month)}-${ahora.year}';
+    return {'data': {
+      ...dp, 'hoy': hoy, 'generado': '$hoy ${_dd(ahora.hour)}:${_dd(ahora.minute)}', 'fuente_pos': 'tus operaciones registradas en la app',
+      'ult_op': historial.isNotEmpty ? historial.first['f'] : null, 'efectivo': 0, 'aporte_clp': 400000, 'dolar': usdclp ?? 1000,
+      'max_pos': dp['max_pos'] ?? 10, 'posiciones': posiciones, 'fichas': fichas, 'historial': historial, 'notas': <String, dynamic>{},
+    }, 'actualizado': pub?['actualizado'] ?? ahora.toIso8601String()};
+  }
+
+  // ───────── Acciones de los usuarios (no admin) ─────────
+
+  /// Registra una compra (misma tabla que la cartera de la Terminal).
+  Future<void> registrarCompra(String tk, double acc, double precio) async {
+    await PortfolioService.addBuy(tk, pares: acc, precio: precio);
+    await cargar(); await enVivo();
+  }
+
+  /// Registra una venta: resta acciones (el costo promedio no cambia) y anota la operación con cantidad negativa.
+  Future<String?> registrarVenta(String tk, double acc, double precio) async {
+    final c = Supabase.instance.client; final uid = c.auth.currentUser?.id;
+    if (uid == null) return 'Inicia sesión';
+    final filas = (await c.from('holdings').select().eq('user_id', uid).eq('ticker', tk.toUpperCase()).limit(1)) as List;
+    if (filas.isEmpty) return 'No tienes $tk';
+    final h = filas.first as Map; final tiene = toD(h['cantidad']) ?? 0;
+    if (acc > tiene) return 'Solo tienes ${nf(tiene, 0)} acciones de $tk';
+    await c.from('transactions').insert({'user_id': uid, 'ticker': tk.toUpperCase(), 'fecha': DateTime.now().toIso8601String().substring(0, 10), 'pares': -acc, 'precio': precio, 'nota': 'venta'});
+    if (tiene - acc <= 0) {
+      await c.from('holdings').delete().eq('id', h['id']);
+    } else {
+      await c.from('holdings').update({'cantidad': tiene - acc}).eq('id', h['id']);
+    }
+    await cargar(); await enVivo();
+    return null;
+  }
+
+  /// Guarda la tesis, los 3 gatillos y qué no la invalida de una acción propia.
+  Future<void> guardarTesis(String tk, String tesis, List<String> gatillos, String noInvalida) async {
+    final c = Supabase.instance.client; final uid = c.auth.currentUser?.id;
+    if (uid == null) return;
+    await c.from('vh_tesis').upsert({'user_id': uid, 'ticker': tk, 'tesis': tesis, 'gatillos': gatillos.where((g) => g.trim().isNotEmpty).toList(),
+      'no_invalida': noInvalida, 'actualizado': DateTime.now().toUtc().toIso8601String()});
+    await cargar(); await enVivo();
+  }
+
+  /// Cambia el usuario público. Devuelve un mensaje de error o null.
+  Future<String?> cambiarUsuario(String u) async {
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) return 'Inicia sesión';
+    final limpio = u.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9_.]'), '');
+    if (limpio.length < 3) return 'Usa al menos 3 letras o números';
+    try {
+      await Supabase.instance.client.from('profiles').update({'usuario': limpio}).eq('id', uid);
+      usuario = limpio; notifyListeners(); return null;
+    } catch (_) {
+      return 'Ese usuario ya existe';
+    }
+  }
+
+  /// Muestra u oculta la cartera propia (en %) en el buscador.
+  Future<void> cambiarPublica(bool v) async {
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) return;
+    await Supabase.instance.client.from('profiles').update({'cartera_publica': v}).eq('id', uid);
+    carteraPublica = v; notifyListeners();
   }
 
   // Aplica un paquete (de Supabase o de la caché).
@@ -179,12 +317,12 @@ class VhModelo extends ChangeNotifier {
       _vuelta++;
       // Posiciones.
       final tareas = <Future<void>>[
-        for (final p in pos) _tecnico(p.tk).then((t) { if (t != null) p.m.addAll(t); }),
+        for (final p in pos) tecnico(p.tk).then((t) { if (t != null) p.m.addAll(t); }),
       ];
       // Indicadores de mercado (se escriben en el paquete original).
       final macro = d!['macro'] as Map?;
       if (macro != null) {
-        _macro.forEach((nombre, sym) => tareas.add(_tecnico(sym).then((t) {
+        _macro.forEach((nombre, sym) => tareas.add(tecnico(sym).then((t) {
               if (t != null) macro[nombre] = {'px': t['px'], 'ch': t['ch'], 'fecha': t['fecha'], 'parcial': t['parcial'],
                   'spark': (t['spark'] as List).length > 60 ? (t['spark'] as List).sublist((t['spark'] as List).length - 60) : t['spark']};
             })));
@@ -193,7 +331,7 @@ class VhModelo extends ChangeNotifier {
       if (conTop) {
         for (final t in ((d!['top10'] as List?) ?? [])) {
           final mt = t as Map;
-          tareas.add(_tecnico('${mt['tk']}').then((x) {
+          tareas.add(tecnico('${mt['tk']}').then((x) {
             if (x == null) return;
             mt['px'] = x['px']; mt['rsi'] = x['rsi']; mt['vrel'] = x['vrel'];
             final sp = x['spark'] as List; mt['spark'] = sp.length > 60 ? sp.sublist(sp.length - 60) : sp;
@@ -215,7 +353,7 @@ class VhModelo extends ChangeNotifier {
   static String _dd(int n) => n.toString().padLeft(2, '0');
 
   // Descarga 1 año de velas diarias de Yahoo y calcula el técnico de un símbolo.
-  Future<Map<String, dynamic>?> _tecnico(String sym) async {
+  static Future<Map<String, dynamic>?> tecnico(String sym) async {
     try {
       // Gráfico diario de 1 año.
       final url = 'https://query1.finance.yahoo.com/v8/finance/chart/${Uri.encodeComponent(sym)}?range=1y&interval=1d';

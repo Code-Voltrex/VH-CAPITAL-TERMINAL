@@ -160,13 +160,14 @@ class _VhInicioState extends State<VhInicio> {
       Grilla([
         Panel(child: Dato('Acciones (valor de mercado)', usd(valor, 0))),
         Panel(child: Dato('Ganancia no realizada', '${usd(pnl, 0)} (${pct(costo == 0 ? null : pnl / costo)})', color: colorDe(pnl))),
-        Panel(child: Dato('Efectivo [E] · confírmalo con la Billetera', usd(m.efectivo, 0))),
-        Panel(child: Dato('Motor de IA (referencia 70%)', '${nf(ia * 100, 0)}%', color: ia > .7 ? AppColors.warn : null)),
+        if (m.admin) Panel(child: Dato('Efectivo [E] · confírmalo con la Billetera', usd(m.efectivo, 0))),
+        if (m.pos.any((p) => (p.s('factor') ?? '').isNotEmpty)) Panel(child: Dato('Motor de IA (referencia 70%)', '${nf(ia * 100, 0)}%', color: ia > .7 ? AppColors.warn : null)),
       ]),
+      if (m.pos.isEmpty) const Aviso('Aún no tienes posiciones. Regístralas en la pestaña Cartera («Registrar compra») y la app calculará todo sola.'),
       Nota('${m.pos.length} de ${toD(m.d?['max_pos'])?.toInt() ?? 10} posiciones · ${m.d?['fuente_pos'] ?? ''}'),
-      // ── Veredicto ──
-      const Titulo('Veredicto de cartera'),
-      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      // ── Veredicto (solo la cartera de Victor tiene análisis de cartera) ──
+      if (n['ver'] != null) const Titulo('Veredicto de cartera'),
+      if (n['ver'] != null) Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [Etiqueta('${n['ver'] ?? '—'}', tono: tonoVeredicto(n['ver']?.toString())), const SizedBox(width: 8),
           Expanded(child: Nota('confianza ${n['conf'] ?? '—'} · del ${n['fecha'] ?? '—'}'))]),
         if (despues.isNotEmpty) Aviso('Este veredicto es anterior a ${despues.length} operaciones (la última, el ${m.d?['ult_op']}). La cartera cambió: pide un análisis de cartera nuevo antes de usar este plan.', color: AppColors.down),
@@ -178,7 +179,7 @@ class _VhInicioState extends State<VhInicio> {
       // ── Avisos ──
       if (impares.isNotEmpty) Aviso('Par a medias en ${impares.join(', ')}: el próximo aporte va primero a cerrarlo.'),
       if (dias > 7) Aviso('El contexto de Fed y geopolítica tiene ${dias.toInt()} días (vence a los 7): se renueva con el próximo ranking o análisis.'),
-      if (ult30.isNotEmpty) Aviso('Disciplina de los últimos 30 días: ${ult30.length} compras y ventas, $inc30 fuera del método (${nf(inc30 / ult30.length * 100, 0)}%). Detalle en Historial.'),
+      if (ult30.isNotEmpty && m.admin) Aviso('Disciplina de los últimos 30 días: ${ult30.length} compras y ventas, $inc30 fuera del método (${nf(inc30 / ult30.length * 100, 0)}%). Detalle en Historial.'),
       // ── Mercado ──
       const Titulo('Mercado y macro'),
       Grilla([ind('S&P 500', 0), ind('Nasdaq Composite', 0), ind('VIX'), ind('DXY'), ind('Bono EE.UU. 10 años', 2, '%'), ind('USD/CLP', 1)]),
@@ -249,6 +250,12 @@ class VhCartera extends StatelessWidget {
         const SizedBox(width: 10),
         const Expanded(child: Nota('Precio, valor, ganancia, descuento y técnico se actualizan solos al abrir la app y cada minuto (Yahoo). Valor esperado, gatillos y veredicto: del último análisis.')),
       ])),
+      // Usuarios: registran sus compras y ventas aquí (la cartera de Victor sale de sus archivos).
+      if (!m.admin) Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 8, runSpacing: 8, children: [
+        OutlinedButton.icon(onPressed: () => dialogoOperacion(context, m, true), icon: const Icon(Icons.add, size: 18), label: const Text('Registrar compra')),
+        OutlinedButton.icon(onPressed: m.pos.isEmpty ? null : () => dialogoOperacion(context, m, false), icon: const Icon(Icons.remove, size: 18), label: const Text('Registrar venta')),
+      ])),
+      if (m.pos.isEmpty) const Aviso('Todavía no hay posiciones. Toca «Registrar compra» con el ticker, las acciones y el precio que pagaste.'),
       const Titulo('Pesos'),
       Panel(child: Wrap(spacing: 18, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
         // Dona de pesos por posición.
@@ -267,7 +274,7 @@ class VhCartera extends StatelessWidget {
         ])),
       ])),
       const Titulo('Posiciones'),
-      Nota('Costos y cantidades: ${m.d?['fuente_pos'] ?? ''}. Valor esperado: DCF del método. Línea punteada del gráfico = tu costo.'),
+      Nota('Costos y cantidades: ${m.d?['fuente_pos'] ?? ''}. Valor esperado: DCF del método V.H. Capital (solo acciones analizadas). Línea punteada del gráfico = tu costo.'),
       // Una tarjeta por posición.
       ...m.pos.map((p) {
         // Caída desde el máximo de 52 semanas.
@@ -363,7 +370,7 @@ class _VhAporteState extends State<VhAporte> {
     for (final p in m.pos) { if (ya.add(p.tk)) cand.add({'tk': p.tk, 'e': p.e, 'px': p.px, 'tipo': 'Refuerzo', 'n': 2, 'c': p.color}); }
     for (final t in m.lista('top10')) {
       if (toD(t['px']) != null && ya.add(t['tk'])) {
-        cand.add({'tk': t['tk'], 'e': t['e'], 'px': toD(t['px']), 'tipo': m.pos.length >= maxPos ? 'Nueva (sin cupo)' : 'Nueva (solo si es joya oculta)', 'n': 2, 'c': hexColor(t['color'])});
+        cand.add({'tk': t['tk'], 'e': t['e'], 'px': toD(t['px']), 'tipo': m.pos.length >= maxPos ? 'Nueva (sin cupo)' : (m.admin ? 'Nueva (solo si es joya oculta)' : 'Nueva (del ranking)'), 'n': 2, 'c': hexColor(t['color'])});
       }
     }
     // Proyección a 20 años con la tasa elegida.
@@ -427,7 +434,7 @@ class _VhAporteState extends State<VhAporte> {
           Text(est, style: TextStyle(color: col, fontSize: 13, fontWeight: FontWeight.w600)),
         ]));
       }),
-      const Aviso('Antes de ejecutar cualquier compra: DCF del método con precio del día (más el escenario sin prima país) y ficha ética completa. Pídelo en el chat con el ticker.'),
+      Aviso(m.admin ? 'Antes de ejecutar cualquier compra: DCF del método con precio del día (más el escenario sin prima país) y ficha ética completa. Pídelo en el chat con el ticker.' : 'El ranking y los valores esperados son el análisis de V.H. Capital, no una recomendación personal: revisa cada acción antes de comprar.'),
       const Titulo('Proyección a 20 años [E]'),
       Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Nota('Retorno anual supuesto'),
@@ -452,7 +459,7 @@ class VhGatillos extends StatelessWidget {
   const VhGatillos(this.m, {super.key});
 
   // Tarjeta de una ficha del Diario.
-  Widget _ficha(Map<String, dynamic> f, bool abierta) {
+  Widget _ficha(BuildContext ctx, Map<String, dynamic> f, bool abierta) {
     // Gatillos de la tesis.
     final gFull = ((f['g'] as List?) ?? []).map((e) => '$e'.replaceFirst(RegExp(r'^G\d\s*·\s*'), '')).toList();
     // El gatillo contable común es largo y se repite en todas: se muestra su título y el detalle va al desplegable.
@@ -472,7 +479,9 @@ class VhGatillos extends StatelessWidget {
         abierta ? Etiqueta(marcados > 0 ? '$marcados marcado${marcados > 1 ? 's' : ''}' : 'gatillos intactos', tono: marcados > 0 ? Tono.neg : Tono.pos) : const Etiqueta('propuesta'),
       ]),
       const SizedBox(height: 6),
-      Text('Tesis. ${f['tesis'] ?? ''}', style: const TextStyle(fontSize: 13)),
+      Text(f['tesis'] == null ? 'Todavía no escribes la tesis de esta acción.' : 'Tesis. ${f['tesis']}', style: TextStyle(fontSize: 13, color: f['tesis'] == null ? AppColors.mut : AppColors.txt)),
+      if (f['propia'] == true) Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => dialogoTesis(ctx, m, f),
+          icon: const Icon(Icons.edit, size: 16), label: Text(f['tesis'] == null ? 'Escribir tesis y gatillos' : 'Editar tesis y gatillos'))),
       if (abierta && marcados > 0) Aviso('Gatillo marcado: la posición queda en revisión (el par no se completa). Para vender: motivo anotado en el Diario y ficha ética de venta. Pide en el chat «revisa ${f['tk']}».', color: AppColors.down),
       for (var i = 0; i < g.length; i++)
         abierta
@@ -499,9 +508,10 @@ class VhGatillos extends StatelessWidget {
     return pagina(m, [
       const Titulo('Gatillos de tus posiciones'),
       const Nota('Cada posición se revisa contra sus gatillos (hechos del negocio), no contra el precio. Marca un gatillo solo cuando tengas el hecho con fuente; la marca queda en este dispositivo.'),
-      ...ab.map((f) => _ficha(f, true)),
+      if (ab.isEmpty) const Aviso('Sin posiciones abiertas: al registrar una compra aparece aquí para escribir su tesis y sus 3 gatillos.'),
+      ...ab.map((f) => _ficha(context, f, true)),
       if (pr.isNotEmpty) const Titulo('Propuestas aún sin comprar'),
-      ...pr.map((f) => _ficha(f, false)),
+      ...pr.map((f) => _ficha(context, f, false)),
     ]);
   }
 }
@@ -604,9 +614,9 @@ class _VhHistorialState extends State<VhHistorial> {
     // Filtra la lista.
     final lista = h.where((o) => _f == 'todas' || (_f == 'inc' ? '${o['inc'] ?? ''}'.isNotEmpty : o['t'] == _f)).toList();
     return pagina(m, [
-      const Titulo('Disciplina del método'),
-      Grilla([Panel(child: Dato('Compras y ventas', '${cv.length}')), Panel(child: Dato('Fuera del método', '$inc (${nf(cv.isEmpty ? 0 : inc / cv.length * 100, 0)}%)', color: AppColors.down))]),
-      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (m.admin) const Titulo('Disciplina del método'),
+      if (m.admin) Grilla([Panel(child: Dato('Compras y ventas', '${cv.length}')), Panel(child: Dato('Fuera del método', '$inc (${nf(cv.isEmpty ? 0 : inc / cv.length * 100, 0)}%)', color: AppColors.down))]),
+      if (m.admin) Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Nota('Operaciones por mes (verde = dentro del método · rojo = fuera)'),
         const SizedBox(height: 6),
         ...meses.map((k) => Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [
@@ -635,7 +645,67 @@ class _VhHistorialState extends State<VhHistorial> {
             ]),
             children: [Text('${o['nota'] ?? ''}', style: const TextStyle(fontSize: 12.5, color: AppColors.mut))],
           )).toList())),
-      const Nota('Fuente: DCA Journal/operaciones.csv (comprobantes del bróker).'),
+      Nota(m.admin ? 'Fuente: DCA Journal/operaciones.csv (comprobantes del bróker).' : 'Fuente: tus operaciones registradas en la app.'),
     ]);
   }
+}
+
+
+// ═════════════════════════ DIÁLOGOS (usuarios) ═════════════════════════
+
+/// Registrar una compra o una venta (ticker, acciones y precio).
+Future<void> dialogoOperacion(BuildContext context, VhModelo m, bool compra) async {
+  // Campos del formulario.
+  final tk = TextEditingController(), acc = TextEditingController(), px = TextEditingController();
+  // Mensaje de error del formulario.
+  String? err;
+  await showDialog(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+    title: Text(compra ? 'Registrar compra' : 'Registrar venta'),
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      // Ticker (en venta, se elige entre las posiciones).
+      compra
+          ? TextField(controller: tk, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Ticker (ej. TSM)'))
+          : DropdownButtonFormField<String>(items: m.pos.map((p) => DropdownMenuItem(value: p.tk, child: Text(p.tk))).toList(),
+              onChanged: (v) => tk.text = v ?? '', decoration: const InputDecoration(labelText: 'Acción')),
+      TextField(controller: acc, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Acciones')),
+      TextField(controller: px, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Precio por acción (US\$)')),
+      if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: AppColors.down))),
+    ]),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+      FilledButton(onPressed: () async {
+        // Valida y guarda.
+        final t = tk.text.trim().toUpperCase(), a = double.tryParse(acc.text.replaceAll(',', '.')), p = double.tryParse(px.text.replaceAll(',', '.'));
+        if (t.isEmpty || a == null || a <= 0 || p == null || p <= 0) { set(() => err = 'Completa ticker, acciones y precio'); return; }
+        final r = compra ? (await m.registrarCompra(t, a, p).then((_) => null)) : await m.registrarVenta(t, a, p);
+        if (r != null) { set(() => err = r); return; }
+        if (c.mounted) Navigator.pop(c);
+      }, child: const Text('Guardar')),
+    ],
+  )));
+}
+
+/// Escribir o editar la tesis, los 3 gatillos y qué no la invalida.
+Future<void> dialogoTesis(BuildContext context, VhModelo m, Map<String, dynamic> f) async {
+  // Gatillos actuales (máximo 3 campos).
+  final g = ((f['g'] as List?) ?? []).map((e) => '$e').toList();
+  final tesis = TextEditingController(text: f['tesis'] ?? '');
+  final gs = List.generate(3, (i) => TextEditingController(text: i < g.length ? g[i] : ''));
+  final no = TextEditingController(text: f['no'] ?? '');
+  await showDialog(context: context, builder: (c) => AlertDialog(
+    title: Text('Tesis de ${f['tk']}'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(controller: tesis, maxLines: 3, decoration: const InputDecoration(labelText: '¿Por qué la tienes? (tesis)')),
+      for (var i = 0; i < 3; i++)
+        TextField(controller: gs[i], maxLines: 2, decoration: InputDecoration(labelText: 'Gatillo ${i + 1}: un hecho medible que te haría vender')),
+      TextField(controller: no, maxLines: 2, decoration: const InputDecoration(labelText: 'Qué NO la invalida (ej. caídas de precio sin cambio en el negocio)')),
+    ])),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+      FilledButton(onPressed: () async {
+        await m.guardarTesis('${f['tk']}', tesis.text.trim(), gs.map((x) => x.text.trim()).toList(), no.text.trim());
+        if (c.mounted) Navigator.pop(c);
+      }, child: const Text('Guardar')),
+    ],
+  ));
 }

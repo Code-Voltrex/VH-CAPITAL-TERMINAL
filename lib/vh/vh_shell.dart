@@ -1,4 +1,4 @@
-// Contenedor de la app unificada para el administrador: pestañas de VH Capital + la Terminal.
+// Contenedor de la app V.H. Capital: pestañas de cartera (propias de cada cuenta) + la Terminal.
 // Material Design.
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -9,21 +9,25 @@ import '../screens/home_screen.dart';
 // Modelo y pestañas de VH Capital.
 import 'vh_model.dart';
 import 'vh_paginas.dart';
+// Buscador de inversores.
+import 'vh_inversores.dart';
 
 /// Barra de navegación con 7 destinos: 6 de VH Capital y la Terminal.
 class VhShell extends StatefulWidget {
   // Modelo externo (solo la vista de prueba) y si se muestra la Terminal real.
   final VhModelo? modelo;
   final bool conTerminal;
+  // ¿Cuenta de Victor? (su V.H. Capital sale de sus archivos; la de los demás, de sus operaciones).
+  final bool admin;
   // Constructor.
-  const VhShell({super.key, this.modelo, this.conTerminal = true});
+  const VhShell({super.key, this.modelo, this.conTerminal = true, this.admin = true});
   @override
   State<VhShell> createState() => _VhShellState();
 }
 
 class _VhShellState extends State<VhShell> {
   // Modelo compartido por todas las pestañas.
-  late final VhModelo _m = widget.modelo ?? VhModelo();
+  late final VhModelo _m = widget.modelo ?? VhModelo(admin: widget.admin);
   // Pestaña activa.
   int _i = 0;
   // Destinos: ícono y nombre.
@@ -89,6 +93,9 @@ class _VhShellState extends State<VhShell> {
     return Scaffold(
       // La Terminal trae su propia barra superior.
       appBar: _i == 6 ? null : AppBar(toolbarHeight: 62, title: titulo, actions: [
+        // Buscar inversores y tu perfil público.
+        if (widget.conTerminal) IconButton(tooltip: 'Inversores', icon: const Icon(Icons.groups_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VhInversores(_m)))),
         // Recargar desde Supabase.
         IconButton(tooltip: 'Recargar datos', icon: const Icon(Icons.refresh), onPressed: () => _m.cargar().then((_) => _m.enVivo(forzarCandidatas: true))),
       ]),
@@ -120,7 +127,7 @@ class _VhShellState extends State<VhShell> {
   }
 }
 
-/// Decide la pantalla tras el login: admin → app unificada; resto → Terminal.
+/// Decide la pantalla tras el login: todos ven V.H. Capital (admin con sus archivos; resto con sus operaciones).
 class RaizSesion extends StatefulWidget {
   // Constructor.
   const RaizSesion({super.key});
@@ -138,8 +145,8 @@ class _RaizSesionState extends State<RaizSesion> {
         builder: (c, s) {
           // Mientras consulta, indicador de carga.
           if (!s.hasData) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-          // Admin ve todo; los demás usuarios, solo la Terminal.
-          return s.data! ? const VhShell() : const HomeScreen();
+          // Todos tienen V.H. Capital: el admin con sus archivos; los demás, con sus operaciones.
+          return VhShell(admin: s.data!);
         },
       );
 }

@@ -800,6 +800,9 @@ revoke all on function public.vh_subir(text, jsonb) from public;
 grant execute on function public.vh_subir(text, jsonb) to anon, authenticated;
 
 
+alter table public.profiles add column if not exists usuario text;
+alter table public.profiles add column if not exists cartera_publica boolean not null default false;
+
 -- ################################################################
 --  ADMINISTRADOR: tu cuenta (victor.ahr.94@gmail.com) queda como admin
 --  ahora si ya existe, o en el momento en que te registres en la app.
@@ -811,12 +814,13 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.profiles (id, email, nombre, rol)
+  insert into public.profiles (id, email, nombre, rol, cartera_publica)
   values (
     new.id,
     new.email,
     coalesce(new.raw_user_meta_data->>'nombre', split_part(new.email, '@', 1)),
-    case when lower(new.email) = 'victor.ahr.94@gmail.com' then 'admin' else 'user' end
+    case when lower(new.email) = 'victor.ahr.94@gmail.com' then 'admin' else 'user' end,
+    lower(new.email) = 'victor.ahr.94@gmail.com'
   )
   on conflict (id) do nothing;
   return new;
@@ -843,10 +847,130 @@ drop trigger if exists trg_proteger_rol on public.profiles;
 create trigger trg_proteger_rol before update on public.profiles
   for each row execute function public.proteger_rol();
 
+
 -- ################################################################
---  VERIFICACIÓN: debe salir una fila con «listo». Si dice «regístrate en la app»,
---  crea tu cuenta en la app con victor.ahr.94@gmail.com: quedará como admin sola.
+--  V.H. CAPITAL PARA TODOS: usuario, cartera pública en %, tesis propias y ranking compartido
 -- ################################################################
+alter table public.profiles add column if not exists usuario text;
+alter table public.profiles add column if not exists cartera_publica boolean not null default false;
+create unique index if not exists idx_profiles_usuario on public.profiles (lower(usuario));
+
+-- Usuario automático (parte del correo antes de @; si se repite, se agrega un número).
+create or replace function public.vh_usuario_libre(base text, yo uuid)
+returns text language plpgsql security definer set search_path = public as $$
+declare u text := regexp_replace(lower(coalesce(base, 'inversor')), '[^a-z0-9_.]', '', 'g'); n int := 1; cand text;
+begin
+  if length(u) < 3 then u := 'inversor'; end if;
+  cand := u;
+  while exists (select 1 from public.profiles where lower(usuario) = cand and id <> yo) loop
+    n := n + 1; cand := u || n;
+  end loop;
+  return cand;
+end; $$;
+
+create or replace function public.vh_poner_usuario()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.usuario is null or btrim(new.usuario) = '' then
+    -- Nunca sale del correo (sería público en el buscador): admin = voltrex; resto = inversor + número.
+    new.usuario := public.vh_usuario_libre(case when new.rol = 'admin' then 'voltrex' else 'inversor' || (1000 + floor(random() * 9000))::int end, new.id);
+  else
+    new.usuario := regexp_replace(lower(btrim(new.usuario)), '[^a-z0-9_.]', '', 'g');
+  end if;
+  return new;
+end; $$;
+drop trigger if exists trg_vh_usuario on public.profiles;
+create trigger trg_vh_usuario before insert or update of usuario on public.profiles
+  for each row execute function public.vh_poner_usuario();
+-- El disparador asigna un usuario a quien todavía no tenga.
+update public.profiles set usuario = '' where usuario is null;
+-- Tu cartera (admin) aparece en el buscador desde el inicio.
+update public.profiles set cartera_publica = true where rol = 'admin';
+
+-- Ranking compartido (solo lectura para cualquier cuenta con sesión iniciada).
+create table if not exists public.vh_publico (
+  id int primary key default 1 check (id = 1),
+  data jsonb not null,
+  actualizado timestamptz not null default now()
+);
+alter table public.vh_publico enable row level security;
+drop policy if exists vh_publico_leer on public.vh_publico;
+create policy vh_publico_leer on public.vh_publico for select using (auth.uid() is not null);
+
+-- La subida de tus datos también actualiza el ranking compartido (sin tu cartera).
+create or replace function public.vh_subir(p_token text, p_data jsonb)
+returns timestamptz language plpgsql security definer set search_path = public as $$
+declare t text;
+begin
+  select valor into t from public.vh_config where clave = 'token_subida';
+  if t is null or p_token is distinct from t then raise exception 'token inválido'; end if;
+  insert into public.vh_snapshot (id, data, actualizado) values (1, p_data, now())
+    on conflict (id) do update set data = excluded.data, actualizado = now();
+  insert into public.vh_publico (id, data, actualizado) values (1, jsonb_build_object(
+      'ranking', p_data->'ranking', 'top10', p_data->'top10', 'tit_top', p_data->'tit_top', 'corte_rk', p_data->'corte_rk',
+      'ctx', p_data->'ctx', 'macro', p_data->'macro', 'comision', p_data->'comision', 'max_pos', p_data->'max_pos',
+      've', (select coalesce(jsonb_object_agg(x->>'tk', jsonb_build_object('ve', x->'ve', 'fecha', x->'ve_fecha')), '{}'::jsonb)
+             from jsonb_array_elements(coalesce(p_data->'posiciones', '[]'::jsonb)) x where x->'ve' is not null and x->>'ve' <> 'null')
+    ), now())
+    on conflict (id) do update set data = excluded.data, actualizado = now();
+  return now();
+end; $$;
+revoke all on function public.vh_subir(text, jsonb) from public;
+grant execute on function public.vh_subir(text, jsonb) to anon, authenticated;
+
+-- Tesis y gatillos de cada usuario (cada uno ve y edita solo los suyos).
+create table if not exists public.vh_tesis (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  ticker text not null,
+  tesis text,
+  gatillos jsonb not null default '[]'::jsonb,
+  no_invalida text,
+  actualizado timestamptz not null default now(),
+  primary key (user_id, ticker)
+);
+alter table public.vh_tesis enable row level security;
+drop policy if exists vh_tesis_propias on public.vh_tesis;
+create policy vh_tesis_propias on public.vh_tesis for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Buscador de inversores: solo usuarios que muestran su cartera; devuelve usuario y nombre, nada más.
+drop function if exists public.vh_buscar(text);
+create or replace function public.vh_buscar(p_texto text)
+returns table (usuario text)
+language sql stable security definer set search_path = public as $$
+  select p.usuario from public.profiles p
+  where auth.uid() is not null and p.cartera_publica and p.usuario is not null
+    and p.usuario ilike '%' || btrim(p_texto) || '%'
+  order by p.usuario limit 20;
+$$;
+revoke all on function public.vh_buscar(text) from public;
+grant execute on function public.vh_buscar(text) to authenticated;
+
+-- Cartera pública en %: por acción, costo promedio y una «proporción» sin montos
+-- (acciones ÷ costo total). Con el precio de hoy la app calcula pesos y rentabilidades en %.
+create or replace function public.vh_cartera_publica(p_usuario text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare p record; pos jsonb; tot numeric;
+begin
+  if auth.uid() is null then raise exception 'inicia sesión'; end if;
+  select id, usuario, nombre, rol, cartera_publica into p from public.profiles where lower(usuario) = lower(btrim(p_usuario));
+  if p.id is null or not p.cartera_publica then return null; end if;
+  if p.rol = 'admin' then
+    select jsonb_agg(jsonb_build_object('tk', x->>'tk', 'acc', (x->>'acc')::numeric, 'costo', (x->>'costo')::numeric))
+      into pos from public.vh_snapshot s, jsonb_array_elements(s.data->'posiciones') x where s.id = 1;
+  else
+    select jsonb_agg(jsonb_build_object('tk', h.ticker, 'acc', h.cantidad, 'costo', h.precio_compra))
+      into pos from public.holdings h where h.user_id = p.id and h.cantidad > 0;
+  end if;
+  select sum((x->>'acc')::numeric * (x->>'costo')::numeric) into tot from jsonb_array_elements(coalesce(pos, '[]'::jsonb)) x;
+  return jsonb_build_object('usuario', p.usuario,
+    'posiciones', coalesce((select jsonb_agg(jsonb_build_object('tk', x->>'tk', 'costo', (x->>'costo')::numeric,
+        'q', case when coalesce(tot, 0) = 0 then 0 else (x->>'acc')::numeric / tot end))
+      from jsonb_array_elements(coalesce(pos, '[]'::jsonb)) x), '[]'::jsonb));
+end; $$;
+revoke all on function public.vh_cartera_publica(text) from public;
+grant execute on function public.vh_cartera_publica(text) to authenticated;
+
+-- Verificación final.
 select case when exists (select 1 from public.profiles where rol = 'admin')
-            then 'listo: ' || (select email from public.profiles where rol = 'admin' limit 1) || ' es admin'
-            else 'regístrate en la app con victor.ahr.94@gmail.com (quedará como admin sola)' end as resultado;
+            then 'listo: tu usuario es @' || (select usuario from public.profiles where rol = 'admin' limit 1)
+            else 'listo: regístrate con victor.ahr.94@gmail.com y quedarás como admin (@voltrex) con la cartera visible en %' end as resultado;
