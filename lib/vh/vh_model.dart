@@ -17,6 +17,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/api_client.dart';
 // Registro de compras de la Terminal (cartera de cada usuario).
 import '../services/portfolio_service.dart';
+// Registro anónimo de eventos para la IA.
+import '../services/ai_service.dart';
 // Utilidades de números.
 import 'vh_util.dart';
 
@@ -270,6 +272,8 @@ class VhModelo extends ChangeNotifier {
 
   /// Registra una compra (misma tabla que la cartera de la Terminal).
   Future<void> registrarCompra(String tk, double acc, double precio) async {
+    // Cuenta para las tendencias anónimas (solo suma si el usuario dio su consentimiento).
+    AiService.logEvent('compra', ticker: tk);
     if (admin) {
       // Victor: queda pendiente hasta anotarla en operaciones.csv.
       await Supabase.instance.client.from('vh_ops_app').insert({'user_id': Supabase.instance.client.auth.currentUser?.id, 'ticker': tk.toUpperCase(), 'tipo': 'COMPRA', 'acciones': acc, 'precio': precio});
@@ -354,7 +358,10 @@ class VhModelo extends ChangeNotifier {
   }
 
   /// Solo para la vista de prueba (sin Supabase): carga un paquete local.
+  // ¿Vista de prueba sin Supabase?
+  bool demo = false;
   void cargarDemo(Map<String, dynamic> data) {
+    demo = true;
     // Aplica el paquete como si viniera de Supabase.
     _aplicar({'data': data, 'actualizado': DateTime.now().toIso8601String()}, local: false);
     // Avisa a las pestañas.

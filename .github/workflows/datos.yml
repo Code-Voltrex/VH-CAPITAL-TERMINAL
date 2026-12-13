@@ -23,3 +23,20 @@ jobs:
                                        headers={"apikey": cfg["anon"], "Content-Type": "application/json"})
           print("Subido a Supabase:", urllib.request.urlopen(req, timeout=60).read().decode())
           PY
+      - name: Enseñar a la IA (memoria compartida del asistente)
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import json, re, urllib.request
+          cfg = json.load(open("config/supabase_vh.json", encoding="utf-8"))
+          texto = open("datos/reglas_metodo.md", encoding="utf-8").read()
+          reglas = [{"titulo": t.strip(), "contenido": c.strip()} for t, c in re.findall(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", texto, flags=re.S | re.M)]
+          desde = 0
+          while desde is not None:
+              body = json.dumps({"accion": "ingestar", "token": cfg["token"], "reglas": reglas, "desde": desde}).encode()
+              req = urllib.request.Request(cfg["url"] + "/functions/v1/asistente", data=body, method="POST",
+                                           headers={"apikey": cfg["anon"], "Content-Type": "application/json"})
+              r = json.loads(urllib.request.urlopen(req, timeout=150).read().decode())
+              print(r)
+              desde = r.get("siguiente")
+          PY

@@ -902,6 +902,22 @@ end; $$;
 revoke all on function public.vh_cartera_publica(text) from public;
 grant execute on function public.vh_cartera_publica(text) to authenticated;
 
+-- Asistente IA: memoria compartida con clave única (para actualizar sin duplicar) y marca de preguntas personales.
+alter table public.ia_knowledge add column if not exists clave text;
+alter table public.ia_knowledge add column if not exists hash text;
+create unique index if not exists idx_iak_clave on public.ia_knowledge(clave);
+alter table public.ia_queries add column if not exists personal boolean not null default false;
+alter table public.ia_queries add column if not exists meta jsonb;
+-- Tendencias: cuentan búsquedas, seguimientos y compras de quienes dieron su consentimiento.
+create or replace function public.ia_trending(limite int default 8)
+returns table(ticker text, busquedas bigint)
+language sql stable security definer set search_path = public as $$
+  select e.ticker, count(*)::bigint
+  from public.ia_events e join public.ia_consent c on c.user_id = e.user_id and c.consentido
+  where e.evento in ('busqueda', 'watch_add', 'compra') and e.ticker is not null and e.creado_en > now() - interval '30 days'
+  group by e.ticker order by 2 desc limit limite;
+$$;
+
 -- Verificación final.
 select case when exists (select 1 from public.profiles where rol = 'admin')
             then 'listo: tu usuario es @' || (select usuario from public.profiles where rol = 'admin' limit 1)

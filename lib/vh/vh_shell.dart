@@ -12,6 +12,8 @@ import 'vh_paginas.dart';
 import 'vh_inversores.dart';
 // Mercado y análisis.
 import 'vh_mercado.dart';
+// Asistente IA.
+import 'vh_asistente.dart';
 
 /// Barra de navegación con 7 destinos: 6 de VH Capital y la Terminal.
 class VhShell extends StatefulWidget {
@@ -115,6 +117,15 @@ class _VhShellState extends State<VhShell> {
               Expanded(child: _cuerpo()),
             ])
           : SafeArea(child: _cuerpo()),
+      // Asistente IA, disponible desde todas las pestañas.
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'ia',
+        backgroundColor: const Color(0xFFE3B341),
+        foregroundColor: Colors.black,
+        onPressed: () => abrirAsistente(context, _m),
+        icon: const Icon(Icons.auto_awesome),
+        label: const Text('IA', style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
       // Barra inferior en el celular.
       bottomNavigationBar: ancho
           ? null

@@ -18,6 +18,9 @@ import 'vh_grafico.dart';
 import 'vh_model.dart';
 import 'vh_paginas.dart';
 import 'vh_util.dart';
+// Asistente IA y registro anónimo de búsquedas (tendencias).
+import 'vh_asistente.dart';
+import '../services/ai_service.dart';
 
 /// Serie de precios de un símbolo (Yahoo).
 class Serie {
@@ -218,6 +221,7 @@ class _VhMercadoState extends State<VhMercado> {
 
   // Abre el análisis de un símbolo.
   Future<void> _abrir(String sym) async {
+    if (!widget.m.demo && _q.text.trim().isNotEmpty) AiService.logEvent('busqueda', ticker: sym);
     await Navigator.push(context, MaterialPageRoute(builder: (_) => VhAnalisis(sym, m: widget.m)));
     _cargar();
   }
@@ -514,7 +518,15 @@ class _VhAnalisisState extends State<VhAnalisis> {
                     ])),
                   ],
                   // Registrar una compra de este activo.
+                  // Asistente IA sobre este activo.
                   if (m != null) Padding(padding: const EdgeInsets.only(top: 14), child: Wrap(spacing: 8, runSpacing: 8, children: [
+                    FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE3B341), foregroundColor: Colors.black),
+                        onPressed: () => abrirAsistente(context, m, ticker: sym, texto: 'Analiza $sym con el método V.H. Capital', enviar: true),
+                        icon: const Icon(Icons.auto_awesome, size: 18), label: const Text('Analizar con IA')),
+                    OutlinedButton.icon(onPressed: () => abrirAsistente(context, m, ticker: sym, texto: 'Compara $sym con '),
+                        icon: const Icon(Icons.compare_arrows, size: 18), label: const Text('Comparar')),
+                  ])),
+                  if (m != null) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, runSpacing: 8, children: [
                     FilledButton.icon(onPressed: () => dialogoOperacion(context, m, true, tk0: sym, precio: s.precio), icon: const Icon(Icons.add, size: 18), label: const Text('Registrar compra')),
                     if (pos.isNotEmpty) OutlinedButton.icon(onPressed: () => dialogoOperacion(context, m, false, tk0: sym, precio: s.precio), icon: const Icon(Icons.remove, size: 18), label: const Text('Registrar venta')),
                   ])),
