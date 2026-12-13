@@ -139,7 +139,8 @@ class _GraficoPainter extends CustomPainter {
     final rej = Paint()..color = AppColors.line.withOpacity(0.6)..strokeWidth = 1;
     for (var v = (mn / paso).ceil() * paso; v <= mx; v += paso) {
       cv.drawLine(Offset(area.left, y(v)), Offset(area.right, y(v)), rej);
-      _texto(cv, nf(v, v.abs() >= 1000 ? 0 : 2), Offset(area.right + 6, y(v) - 7));
+      // La etiqueta del eje se omite si chocaría con la del último precio.
+      if ((y(v) - y(c.last)).abs() >= 16) _texto(cv, nf(v, v.abs() >= 1000 ? 0 : 2), Offset(area.right + 6, y(v) - 7));
     }
     // Fechas en el eje inferior (4 marcas).
     if (g.t != null && g.t!.length == n) {

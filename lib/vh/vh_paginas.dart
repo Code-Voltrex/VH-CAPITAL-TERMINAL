@@ -256,10 +256,12 @@ class VhCartera extends StatelessWidget {
     final secs = sec.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     return pagina(m, [
       // Acciones rápidas: precios al instante, compra y venta.
-      Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 8, runSpacing: 8, children: [
-        FilledButton.icon(onPressed: () => m.enVivo(forzarCandidatas: true), icon: const Icon(Icons.bolt, size: 18), label: const Text('Actualizar')),
-        OutlinedButton.icon(onPressed: () => dialogoOperacion(context, m, true), icon: const Icon(Icons.add, size: 18), label: const Text('Compra')),
-        OutlinedButton.icon(onPressed: m.pos.isEmpty ? null : () => dialogoOperacion(context, m, false), icon: const Icon(Icons.remove, size: 18), label: const Text('Venta')),
+      Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
+        Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: () => m.enVivo(forzarCandidatas: true), icon: const Icon(Icons.bolt, size: 18), label: const Text('Actualizar'))),
+        const SizedBox(width: 6),
+        Expanded(child: OutlinedButton.icon(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: () => dialogoOperacion(context, m, true), icon: const Icon(Icons.add, size: 18), label: const Text('Compra'))),
+        const SizedBox(width: 6),
+        Expanded(child: OutlinedButton.icon(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: m.pos.isEmpty ? null : () => dialogoOperacion(context, m, false), icon: const Icon(Icons.remove, size: 18), label: const Text('Venta'))),
       ])),
       const Padding(padding: EdgeInsets.only(top: 6), child: Nota('Precios y técnico en vivo (Yahoo, cada minuto). Valor esperado, gatillos y veredicto: del último análisis. Toca una posición para ver su análisis completo.')),
       if (m.pos.isEmpty) const Aviso('Todavía no hay posiciones. Toca «Registrar compra» con el ticker, las acciones y el precio que pagaste.'),
