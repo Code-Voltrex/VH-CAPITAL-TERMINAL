@@ -35,6 +35,8 @@ jobs:
           sed -i 's#<manifest xmlns:android="http://schemas.android.com/apk/res/android">#&\n    <uses-permission android:name="android.permission.INTERNET"/>#' $M
           sed -i 's#<queries>#&\n        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>#' $M
           grep -n "INTERNET\|label\|scheme" $M
+          # Pantalla de arranque negra (sin destello blanco al abrir).
+          for f in android/app/src/main/res/drawable*/launch_background.xml; do sed -i 's#@android:color/white#@android:color/black#; s#?android:colorBackground#@android:color/black#' "$f"; done
       - run: flutter pub get
       - name: Ícono VH Capital
         run: dart run flutter_launcher_icons

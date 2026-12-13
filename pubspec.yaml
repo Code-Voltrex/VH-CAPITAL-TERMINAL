@@ -54,7 +54,7 @@ flutter:
 flutter_launcher_icons:
   android: true
   image_path: assets/vh_icono.png
-  adaptive_icon_background: "#0B0E14"
+  adaptive_icon_background: "#000000"
   adaptive_icon_foreground: assets/vh_icono_fg.png
   windows:
     generate: true

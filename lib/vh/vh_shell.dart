@@ -9,7 +9,6 @@ import '../screens/home_screen.dart';
 // Modelo y pestañas de VH Capital.
 import 'vh_model.dart';
 import 'vh_paginas.dart';
-import 'vh_util.dart';
 
 /// Barra de navegación con 7 destinos: 6 de VH Capital y la Terminal.
 class VhShell extends StatefulWidget {
@@ -85,11 +84,8 @@ class _VhShellState extends State<VhShell> {
   Widget build(BuildContext context) {
     // En pantallas anchas (Windows) usa riel lateral; en el celular, barra inferior.
     final ancho = MediaQuery.of(context).size.width >= 900;
-    // Título «VH Capital» con «Capital» en verde.
-    final titulo = Text.rich(TextSpan(children: [
-      const TextSpan(text: 'V.H. ', style: TextStyle(fontWeight: FontWeight.w800)),
-      TextSpan(text: 'Capital', style: TextStyle(fontWeight: FontWeight.w800, color: hexColor('1FB84C'))),
-    ]), style: const TextStyle(fontSize: 18));
+    // Título: logo rectangular V.H. Capital.
+    final titulo = Image.asset('assets/vh_logo.png', height: 30);
     return Scaffold(
       // La Terminal trae su propia barra superior.
       appBar: _i == 6 ? null : AppBar(title: titulo, actions: [

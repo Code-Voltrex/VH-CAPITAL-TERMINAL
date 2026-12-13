@@ -112,16 +112,8 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         // Espaciado del título.
         titleSpacing: 16,
-        // Título con ícono + nombre.
-        title: Row(children: const [
-          // Ícono de tendencia.
-          Icon(Icons.trending_up, color: AppColors.accent, size: 22),
-          // Separación.
-          SizedBox(width: 8),
-          // Nombre de la app.
-          Text('V.H. Capital',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-        ]),
+        // Título: logo rectangular V.H. Capital.
+        title: Image.asset('assets/vh_logo.png', height: 30),
         // Acciones a la derecha: Macro + Cartera + Watchlist + menú de perfil.
         actions: [
           // Botón que abre la pantalla Macro y Geopolítica.

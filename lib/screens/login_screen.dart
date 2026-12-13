@@ -149,15 +149,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   _logo(),
                   // Separación.
                   const SizedBox(height: 8),
-                  // Título de la app.
-                  const Text('V.H. Capital',
-                      // Centrado.
-                      textAlign: TextAlign.center,
-                      // Estilo grande y en negrita.
-                      style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.txt)),
                   // Subtítulo.
                   const Text('Tu terminal financiero personal',
                       // Centrado.
@@ -293,24 +284,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   // Dibuja el logo (cuadro con ícono de tendencia).
   Widget _logo() => Center(
-        // Contenedor cuadrado.
-        child: Container(
-          // Ancho.
-          width: 64,
-          // Alto.
-          height: 64,
-          // Decoración con color, bordes redondeados y borde.
-          decoration: BoxDecoration(
-              // Fondo de panel.
-              color: AppColors.panel,
-              // Esquinas redondeadas.
-              borderRadius: BorderRadius.circular(16),
-              // Borde de línea.
-              border: Border.all(color: AppColors.line)),
-          // Ícono de tendencia al alza en verde.
-          child: const Icon(Icons.trending_up,
-              color: AppColors.accent, size: 34),
-        ),
+        // Logo rectangular V.H. Capital (el cuadrado es solo el ícono de la app).
+        child: Image.asset('assets/vh_logo.png', height: 64),
       );
 
   // Dibuja las pestañas Entrar / Crear cuenta.
