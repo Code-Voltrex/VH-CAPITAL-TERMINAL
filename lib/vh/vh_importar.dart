@@ -242,7 +242,7 @@ class Importacion {
         if (mt != null) { dividendos.add((f, -mt.abs(), tk)); nDiv++; }
       } else if (tiene(t, ['withdraw', 'retiro', 'egreso', 'transfer out', 'rescate'])) {
         if (mt != null) { journal.add((f, -mt.abs())); nDep++; }
-      } else if (tiene(t, ['deposit', 'depósito', 'deposito', 'abono', 'aporte', 'transfer in', 'funding', 'ingreso', 'contribution', 'jnlc'])) {
+      } else if (tiene(t, ['deposit', 'depósito', 'deposito', 'abono', 'aporte', 'transfer in', 'transfer received', 'funds received', 'electronic funds', 'wire in', 'funding', 'ingreso', 'contribution', 'jnlc'])) {
         if (mt != null) { journal.add((f, mt.abs())); nDep++; }
       } else {
         nIgn++;
