@@ -2,6 +2,7 @@
 // Material Design.
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 // Paleta común.
 import '../theme.dart';
 // Pantalla original de la Terminal (búsqueda, macro, cartera, watchlist, comparador, IA).
@@ -59,12 +60,15 @@ class _VhShellState extends State<VhShell> {
     if (widget.modelo == null) _m.cargar().then((_) => _m.enVivo());
     // Cada 30 segundos: precios en vivo y, si hay datos nuevos en Supabase (cartera, ranking, operaciones), se recargan solos.
     _reloj = Timer.periodic(const Duration(seconds: 30), (_) { _m.enVivo(); _m.revisarCambios(); });
+    // La barra de pestañas se redibuja cuando cambian los datos (aviso de tesis pendientes).
+    _m.addListener(_alCambiar);
     // Guía de bienvenida la primera vez que se abre la app.
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) mostrarGuia(context); });
   }
   // Libera el modelo al cerrar.
   @override
-  void dispose() { _reloj?.cancel(); if (widget.modelo == null) _m.dispose(); super.dispose(); }
+  void dispose() { _reloj?.cancel(); _m.removeListener(_alCambiar); if (widget.modelo == null) _m.dispose(); super.dispose(); }
+  void _alCambiar() { if (mounted) setState(() {}); }
   // Transición suave entre pestañas.
   Widget _animado() => AnimatedSwitcher(
         duration: const Duration(milliseconds: 220),
@@ -72,8 +76,16 @@ class _VhShellState extends State<VhShell> {
         transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0, 0.015), end: Offset.zero).animate(a), child: c)),
         child: KeyedSubtree(key: ValueKey(_i), child: _cuerpo()),
       );
-  // Cambia de pestaña.
-  void _ir(int i) => setState(() => _i = i);
+  // Cambia de pestaña (con una vibración suave).
+  void _ir(int i) { HapticFeedback.selectionClick(); setState(() => _i = i); }
+
+  // Ícono de la pestaña; Gatillos muestra cuántas posiciones aún no tienen tesis.
+  Widget _icono(int k) {
+    final ic = Icon(_dest[k].$1);
+    if (k != 3 || _m.d == null) return ic;
+    final sin = _m.lista('fichas').where((f) => f['estado'] == 'ABIERTA' && f['tesis'] == null && f['propia'] == true).length;
+    return sin == 0 ? ic : Badge(label: Text('$sin'), child: ic);
+  }
 
   // Contenido de la pestaña activa.
   Widget _cuerpo() {
@@ -158,7 +170,7 @@ class _VhShellState extends State<VhShell> {
                 selectedIndex: _i,
                 onDestinationSelected: _ir,
                 labelType: NavigationRailLabelType.all,
-                destinations: [for (final d in _dest) NavigationRailDestination(icon: Icon(d.$1), label: Text(d.$2))],
+                destinations: [for (var k = 0; k < _dest.length; k++) NavigationRailDestination(icon: _icono(k), label: Text(_dest[k].$2))],
               ),
               const VerticalDivider(width: 1),
               Expanded(child: _animado()),
@@ -175,7 +187,7 @@ class _VhShellState extends State<VhShell> {
               selectedIndex: _i,
               onDestinationSelected: _ir,
               labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
-              destinations: [for (final d in _dest) NavigationDestination(icon: Icon(d.$1), label: d.$2)],
+              destinations: [for (var k = 0; k < _dest.length; k++) NavigationDestination(icon: _icono(k), label: _dest[k].$2)],
             ),
     );
   }

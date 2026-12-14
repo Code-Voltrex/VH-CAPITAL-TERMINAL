@@ -22,7 +22,9 @@ class _Msg {
   bool? util;
   // ¿Es un error?
   final bool error;
-  _Msg(this.rol, this.texto, {this.fuentes = const [], this.id, this.error = false});
+  // Preguntas siguientes sugeridas (un toque para seguir la conversación).
+  final List<String> siguientes;
+  _Msg(this.rol, this.texto, {this.fuentes = const [], this.id, this.error = false, this.siguientes = const []});
 }
 
 /// Pantalla del asistente.
@@ -117,6 +119,7 @@ class _VhAsistenteState extends State<VhAsistente> {
     final p = (texto ?? _q.text).trim();
     if (p.isEmpty || _pensando) return;
         setState(() { _chat.add(_Msg('yo', p)); _q.clear(); _pensando = true; });
+    widget.m.guardarLocal('vh_motor_usado', '1');
     _bajar();
     try {
       // Si la pregunta no nombra activo, usa el de la conversación (p. ej. «¿y su RSI?»).
@@ -133,7 +136,7 @@ class _VhAsistenteState extends State<VhAsistente> {
           id = '${fila['id']}';
         } catch (_) {}
       }
-      setState(() => _chat.add(_Msg('ia', r.texto, fuentes: r.fuentes, id: id)));
+      setState(() => _chat.add(_Msg('ia', r.texto, fuentes: r.fuentes, id: id, siguientes: _siguientes(r))));
     } catch (e) {
       setState(() => _chat.add(_Msg('ia', _error(e), error: true)));
     } finally {
@@ -143,7 +146,23 @@ class _VhAsistenteState extends State<VhAsistente> {
   }
 
   // Mensaje de error entendible.
-  String _error(Object e) => 'No pude responder: $e';
+  String _error(Object e) => 'No pude responder ahora (sin conexión o sin datos). Intenta de nuevo en un momento.';
+
+  // Qué preguntar después, según lo que se respondió.
+  List<String> _siguientes(Respuesta r) {
+    final tk = r.tickers.isEmpty ? null : r.tickers.first;
+    final otro = widget.m.pos.map((p) => p.tk).firstWhere((t) => t != tk, orElse: () => tk == 'MSFT' ? 'AAPL' : 'MSFT');
+    return switch (r.tipo) {
+      'analizar' when tk != null => ['Compara $tk con $otro', '¿Qué es el RSI?', '¿Qué hago con el aporte de este mes?'],
+      'comparar' => [if (tk != null) 'Analiza $tk', '¿Qué es el descuento?', '¿Cómo va mi cartera hoy?'],
+      'cartera' => ['¿Qué hago con el aporte de este mes?', '¿Mis posiciones tocaron algún gatillo?', '¿Cómo está el mercado?'],
+      'aporte' => ['¿Cómo va mi cartera hoy?', '¿Qué es el valor esperado?', '¿Cómo está el mercado?'],
+      'gatillos' => ['¿Cómo va mi cartera hoy?', '¿Qué es un gatillo?'],
+      'mercado' => ['¿Cómo va mi cartera hoy?', '¿Qué es el VIX?', '¿Qué están buscando?'],
+      'concepto' => ['¿Qué es el PEG?', '¿Qué es el RSI?', '¿Cómo va mi cartera hoy?'],
+      _ => ['¿Cómo va mi cartera hoy?', 'Analiza MSFT', '¿Cómo está el mercado?'],
+    };
+  }
 
   // 👍 / 👎.
   Future<void> _valorar(_Msg m, bool util) async {
@@ -238,6 +257,18 @@ class _VhAsistenteState extends State<VhAsistente> {
                   decoration: BoxDecoration(color: AppColors.head, borderRadius: BorderRadius.circular(8)),
                   child: Text(f, style: const TextStyle(fontSize: 13, color: AppColors.mut))),
             ])),
+        // Siguientes preguntas: un toque y se envían (solo en la última respuesta).
+        if (m.siguientes.isNotEmpty && identical(m, _chat.last) && !_pensando) Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final q in m.siguientes) ActionChip(
+                avatar: const Icon(Icons.subdirectory_arrow_right, size: 16, color: Color(0xFF6FB3FF)),
+                label: Text(q, style: const TextStyle(fontSize: 13)),
+                onPressed: () => _enviar(q)),
+            ])),
+        // Si habla de un activo: abrir su análisis o registrar una compra sin salir del chat.
+        if (m.error) Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton.icon(onPressed: () {
+              final ult = _chat.lastWhere((x) => x.rol == 'yo', orElse: () => _Msg('yo', ''));
+              if (ult.texto.isNotEmpty) { setState(() => _chat.remove(m)); _enviar(ult.texto); }
+            }, icon: const Icon(Icons.refresh, size: 18), label: const Text('Reintentar'))),
         if (!m.error) Row(children: [
           const Spacer(),
           IconButton(tooltip: 'Copiar', iconSize: 18, onPressed: () => Clipboard.setData(ClipboardData(text: m.texto)), icon: const Icon(Icons.copy_outlined)),

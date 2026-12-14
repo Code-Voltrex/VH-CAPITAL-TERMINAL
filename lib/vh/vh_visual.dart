@@ -1040,6 +1040,8 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
     return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         const Text('Mi cartera', style: TextStyle(color: AppColors.mut, fontSize: 13)),
+        const SizedBox(width: 10),
+        const EstadoMercado(),
         const Spacer(),
         SegmentedButton<String>(
           style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 12.5)),
@@ -1377,4 +1379,49 @@ class _EventosCarteraState extends State<EventosCartera> {
           ]));
         },
       );
+}
+
+
+// ═════════════════════════ ESTADO DEL MERCADO ═════════════════════════
+/// ¿Bolsa de EE.UU. abierta? (lunes a viernes 9:30–16:00 hora de Nueva York; no considera feriados).
+bool mercadoEEUUAbierto([DateTime? ahora]) {
+  final u = (ahora ?? DateTime.now()).toUtc();
+  // Horario de verano de EE.UU.: del segundo domingo de marzo al primer domingo de noviembre.
+  DateTime domingo(int mes, int n) { var d = DateTime.utc(u.year, mes, 1); while (d.weekday != DateTime.sunday) { d = d.add(const Duration(days: 1)); } return d.add(Duration(days: 7 * (n - 1))); }
+  final verano = u.isAfter(domingo(3, 2).add(const Duration(hours: 7))) && u.isBefore(domingo(11, 1).add(const Duration(hours: 6)));
+  final ny = u.subtract(Duration(hours: verano ? 4 : 5));
+  if (ny.weekday > 5) return false;
+  final min = ny.hour * 60 + ny.minute;
+  return min >= 570 && min < 960;
+}
+
+/// Punto «En vivo» que late cuando la bolsa está abierta.
+class EstadoMercado extends StatefulWidget {
+  const EstadoMercado({super.key});
+  @override
+  State<EstadoMercado> createState() => _EstadoMercadoState();
+}
+
+class _EstadoMercadoState extends State<EstadoMercado> with SingleTickerProviderStateMixin {
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+  @override
+  void dispose() { _a.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    final abierto = mercadoEEUUAbierto();
+    return Tooltip(
+      message: abierto ? 'Bolsa de EE.UU. abierta: precios en vivo (cada 30 s)' : 'Bolsa de EE.UU. cerrada: precios del último cierre',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), color: (abierto ? AppColors.up : AppColors.mut).withOpacity(0.12)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          abierto
+              ? FadeTransition(opacity: Tween(begin: 0.25, end: 1.0).animate(_a), child: const Icon(Icons.circle, size: 9, color: AppColors.up))
+              : const Icon(Icons.circle_outlined, size: 9, color: AppColors.mut),
+          const SizedBox(width: 5),
+          Text(abierto ? 'En vivo' : 'Mercado cerrado', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: abierto ? AppColors.up : AppColors.mut)),
+        ]),
+      ),
+    );
+  }
 }

@@ -175,6 +175,8 @@ class _VhInicioState extends State<VhInicio> {
       if (m.pos.isEmpty && !m.admin) BotonImportar(m, grande: true),
       if (m.pos.isNotEmpty) CabeceraCartera(m),
       if (m.pos.isEmpty) const Aviso('Aún no tienes posiciones. Importa el historial de tu bróker o regístralas en Cartera («Compra», con su fecha) y la app calculará todo sola.'),
+      // ── Primeros pasos (se oculta solo al completarlos) ──
+      PrimerosPasos(m, widget.ir),
       // ── Lista de seguimiento: de lo primero que se ve ──
       SeguimientoTarjetas(m),
       Grilla([
@@ -256,6 +258,56 @@ class _VhInicioState extends State<VhInicio> {
       Nota('Hechos con fuente y fecha; [E] = estimación. Para actualizar los datos, pide en el chat «actualiza la app» y luego desliza hacia abajo.'),
     ]);
   }
+}
+
+/// «Primeros pasos»: lista con avance para que un usuario nuevo sepa qué hacer y lo haga de un toque.
+class PrimerosPasos extends StatelessWidget {
+  final VhModelo m;
+  final void Function(int) ir;
+  const PrimerosPasos(this.m, this.ir, {super.key});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int?>(
+        valueListenable: cantidadSeguimiento,
+        builder: (context, seg, _) {
+          if (m.local('vh_pasos_ocultos') == '1') return const SizedBox.shrink();
+          final tesis = m.lista('fichas').any((f) => f['estado'] == 'ABIERTA' && f['tesis'] != null);
+          final pasos = <(String, String, bool, IconData, String, VoidCallback)>[
+            ('Carga tu cartera', 'Importa el historial de tu bróker o registra una compra con su fecha.', m.pos.isNotEmpty, Icons.upload_file, 'Importar', () => BotonImportar(m).abrir(context)),
+            ('Sigue un activo', 'Agrega a tu lista una acción que te interese vigilar.', (seg ?? 0) > 0, Icons.star_border, 'Agregar', () => agregarASeguimiento(context)),
+            ('Define tu aporte mensual', 'Cuánto inviertes al mes: así la app proyecta tu interés compuesto.', m.local('vh_clp') != null || m.aporteClp != null, Icons.savings_outlined, 'Ir', () => ir(2)),
+            ('Escribe la tesis de una posición', 'Por qué la compraste y qué 3 hechos te harían cambiar de opinión.', tesis, Icons.edit_note, 'Escribir', () => ir(3)),
+            ('Pregúntale al Motor V.H.', 'Por ejemplo: «¿Cómo va mi cartera hoy?» o «Analiza MSFT».', m.local('vh_motor_usado') != null, Icons.auto_awesome, 'Preguntar', () => abrirAsistente(context, m)),
+          ];
+          final hechos = pasos.where((p) => p.$3).length;
+          if (hechos == pasos.length) return const SizedBox.shrink();
+          return Padding(padding: const EdgeInsets.only(top: 12), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Icon(Icons.flag_outlined, color: Color(0xFF3FB950)),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('Primeros pasos', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+              Text('$hechos de ${pasos.length}', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF3FB950))),
+              IconButton(tooltip: 'Ocultar', visualDensity: VisualDensity.compact, icon: const Icon(Icons.close, size: 18), onPressed: () => m.guardarLocal('vh_pasos_ocultos', '1')),
+            ]),
+            const SizedBox(height: 6),
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: hechos / pasos.length), duration: const Duration(milliseconds: 600), curve: Curves.easeOutCubic,
+              builder: (c, v, _) => ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: v, minHeight: 8,
+                  backgroundColor: AppColors.line, valueColor: const AlwaysStoppedAnimation(Color(0xFF3FB950)))),
+            ),
+            const SizedBox(height: 8),
+            for (final p in pasos) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [
+              AnimatedSwitcher(duration: const Duration(milliseconds: 300),
+                  child: Icon(p.$3 ? Icons.check_circle : Icons.radio_button_unchecked, key: ValueKey(p.$3), color: p.$3 ? AppColors.up : AppColors.mut, size: 22)),
+              const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(p.$1, style: TextStyle(fontWeight: FontWeight.w700, decoration: p.$3 ? TextDecoration.lineThrough : null, color: p.$3 ? AppColors.mut : AppColors.txt)),
+                if (!p.$3) Text(p.$2, style: const TextStyle(fontSize: 13, color: AppColors.mut)),
+              ])),
+              if (!p.$3) FilledButton.tonalIcon(onPressed: p.$6, icon: Icon(p.$4, size: 16), label: Text(p.$5), style: FilledButton.styleFrom(visualDensity: VisualDensity.compact)),
+            ])),
+          ])));
+        },
+      );
 }
 
 // ═════════════════════════ CARTERA ═════════════════════════

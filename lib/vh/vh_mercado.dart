@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 // HTTP.
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 // Paleta común.
 import '../theme.dart';
 // Proxy (solo en la web) y lista de seguimiento de la Terminal (Supabase).
@@ -745,6 +746,33 @@ Future<void> seguir(BuildContext context, String sym) async {
   }
 }
 
+/// Busca y agrega un activo a la lista de seguimiento sin salir de la pantalla.
+Future<void> agregarASeguimiento(BuildContext context) async {
+  final q = TextEditingController();
+  List<Map<String, String>> res = [];
+  Timer? espera;
+  await showDialog(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+    title: const Text('Agregar a tu seguimiento'),
+    content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(controller: q, autofocus: true, decoration: const InputDecoration(hintText: 'Ticker o nombre (ej. AAPL, Tesla)', prefixIcon: Icon(Icons.search)),
+          onChanged: (v) { espera?.cancel(); espera = Timer(const Duration(milliseconds: 350), () async { final r = await Mercado.buscar(v); set(() => res = r); }); }),
+      const SizedBox(height: 8),
+      for (final r in res.take(6)) ListTile(dense: true, contentPadding: EdgeInsets.zero,
+          leading: LogoActivo(r['sym']!, tam: 28),
+          title: Text(r['sym']!, style: const TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text(r['nombre'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: const Icon(Icons.add_circle_outline, color: AppColors.up),
+          onTap: () async { Navigator.pop(c); await seguir(context, r['sym']!); }),
+    ])),
+    actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cerrar'))],
+  )));
+  espera?.cancel();
+}
+
+
+/// Cuántos activos sigues (para la lista «Primeros pasos»).
+final cantidadSeguimiento = ValueNotifier<int?>(null);
+
 /// Buscador de acciones, ETF y cripto: escribe y toca para analizar.
 class BuscadorActivos extends StatefulWidget {
   final VhModelo m;
@@ -758,8 +786,22 @@ class _BuscadorActivosState extends State<BuscadorActivos> {
   Timer? _espera;
   List<Map<String, String>> _res = [];
   bool _buscando = false;
+  // Últimos activos abiertos (en este equipo), para volver a ellos de un toque.
+  List<String> _recientes = [];
+  @override
+  void initState() { super.initState(); _leerRecientes(); }
   @override
   void dispose() { _espera?.cancel(); _q.dispose(); super.dispose(); }
+  Future<void> _leerRecientes() async {
+    final sp = await SharedPreferences.getInstance();
+    if (mounted) setState(() => _recientes = sp.getStringList('vh_recientes') ?? []);
+  }
+  Future<void> _anotar(String sym) async {
+    final sp = await SharedPreferences.getInstance();
+    final l = [sym, ...(sp.getStringList('vh_recientes') ?? []).where((x) => x != sym)].take(8).toList();
+    await sp.setStringList('vh_recientes', l);
+    if (mounted) setState(() => _recientes = l);
+  }
 
   void _buscar(String q) {
     _espera?.cancel();
@@ -773,6 +815,7 @@ class _BuscadorActivosState extends State<BuscadorActivos> {
 
   void _abrir(String sym) {
     if (!widget.m.demo) AiService.logEvent('busqueda', ticker: sym);
+    _anotar(sym);
     _q.clear(); setState(() => _res = []);
     abrirActivo(context, widget.m, sym);
   }
@@ -809,6 +852,14 @@ class _BuscadorActivosState extends State<BuscadorActivos> {
             )).toList())),
         if (_q.text.isNotEmpty && !_buscando && _res.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Nota('Sin resultados. Prueba con el ticker exacto (ej. TRMD) y presiona Enter.')),
         if (_res.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 4, left: 4), child: Nota('Toca para analizar · toca la estrella para seguirlo en tu lista')),
+        if (_q.text.isEmpty && _recientes.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: SizedBox(height: 34, child: ListView(scrollDirection: Axis.horizontal, children: [
+              const Padding(padding: EdgeInsets.only(right: 6, top: 8), child: Text('Recientes:', style: TextStyle(fontSize: 13, color: AppColors.mut))),
+              for (final r in _recientes) Padding(padding: const EdgeInsets.only(right: 6), child: ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: LogoActivo(r, tam: 18),
+                  label: Text(r, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  onPressed: () => _abrir(r))),
+            ]))),
       ]);
 }
 
@@ -842,31 +893,11 @@ class _SeguimientoTarjetasState extends State<SeguimientoTarjetas> {
     _cargar();
   }
 
-  // Tarjeta «Agregar»: busca y agrega sin salir del Inicio.
-  Future<void> _agregar() async {
-    final q = TextEditingController();
-    List<Map<String, String>> res = [];
-    Timer? espera;
-    await showDialog(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
-      title: const Text('Agregar a tu seguimiento'),
-      content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: q, autofocus: true, decoration: const InputDecoration(hintText: 'Ticker o nombre (ej. AAPL, Tesla)', prefixIcon: Icon(Icons.search)),
-            onChanged: (v) { espera?.cancel(); espera = Timer(const Duration(milliseconds: 350), () async { final r = await Mercado.buscar(v); set(() => res = r); }); }),
-        const SizedBox(height: 8),
-        for (final r in res.take(6)) ListTile(dense: true, contentPadding: EdgeInsets.zero,
-            leading: LogoActivo(r['sym']!, tam: 28),
-            title: Text(r['sym']!, style: const TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: Text(r['nombre'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: const Icon(Icons.add_circle_outline, color: AppColors.up),
-            onTap: () async { Navigator.pop(c); await seguir(context, r['sym']!); }),
-      ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cerrar'))],
-    )));
-    espera?.cancel();
-  }
+  Future<void> _agregar() => agregarASeguimiento(context);
 
   Future<void> _cargar() async {
     try { _lista = (await WatchlistService.list()).map((w) => w.ticker).toList(); } catch (_) { _lista ??= []; }
+    cantidadSeguimiento.value = _lista!.length;
     await Future.wait([for (final tk in _lista!) Mercado.serie(tk, rango: '1mo', intervalo: '1d').then((s) => _s[tk] = s)]);
     if (mounted) setState(() {});
   }
