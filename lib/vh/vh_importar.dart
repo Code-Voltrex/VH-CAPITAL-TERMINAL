@@ -36,8 +36,8 @@ class Importacion {
   bool get hayFinTrans => ops.isNotEmpty || journal.isNotEmpty || dividendos.isNotEmpty;
   // Dinero nuevo: el historial de Racional si está; si no, las entradas de dinero de FinTrans.
   List<(DateTime, double)> get flujos => depositos.isNotEmpty ? depositos : journal;
-  double get totalFlujos => flujos.fold(0.0, (a, e) => a + e.$2);
-  double get totalDividendos => dividendos.fold(0.0, (a, e) => a + e.$2);
+  double get totalFlujos => flujos.fold<double>(0.0, (a, e) => a + e.$2);
+  double get totalDividendos => dividendos.fold<double>(0.0, (a, e) => a + e.$2);
 
   /// Lee un archivo y detecta su tipo por el encabezado.
   void leer(String nombre, List<int> bytes) {
@@ -98,7 +98,7 @@ class Importacion {
     }
     depositos.sort((x, y) => x.$1.compareTo(y.$1));
     archivos.add((nombre, 'Racional · historial USD',
-        n == 0 ? 'Sin depósitos a la billetera USD.' : '$n depósitos (${usd(depositos.fold(0.0, (s, e) => s + e.$2), 2)}) del ${fechaDmy(a!)} al ${fechaDmy(b!)} · $compras filas de compra de acciones (no son dinero nuevo)'));
+        n == 0 ? 'Sin depósitos a la billetera USD.' : '$n depósitos (${usd(depositos.fold<double>(0.0, (s, e) => s + e.$2), 2)}) del ${fechaDmy(a!)} al ${fechaDmy(b!)} · $compras filas de compra de acciones (no son dinero nuevo)'));
   }
 
   void _finTrans(String nombre, List<String> lineas) {
