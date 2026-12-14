@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 // Material Design.
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 // Supabase (fundamentos y movimientos del mercado).
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -549,22 +550,41 @@ class GraficoCartera extends StatefulWidget {
 
 class _GraficoCarteraState extends State<GraficoCartera> {
   int? _i;
+  final _z = ZoomGrafico();
+  // Tramo visible según el zoom.
+  HistoriaCartera _vista() {
+    final h = widget.h;
+    if (!_z.activo) return h;
+    return HistoriaCartera(h.t.sublist(_z.a, _z.b), h.valor.sublist(_z.a, _z.b), h.invertido.sublist(_z.a, _z.b), flujos: h.flujos.sublist(_z.a, _z.b), intradia: h.intradia);
+  }
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (c, k) {
+        _z.ajustar(widget.h.t.length);
+        final v = _vista();
         void mover(Offset p) {
-          final n = widget.h.t.length;
+          if (_z.pellizcando) return;
+          final n = v.t.length;
           final i = ((p.dx - 8) / (k.maxWidth - 64) * (n - 1)).round().clamp(0, n - 1);
           if (i != _i) setState(() => _i = i);
         }
-        return GestureDetector(
-          onTapDown: (d) => mover(d.localPosition),
-          onHorizontalDragUpdate: (d) => mover(d.localPosition),
-          onDoubleTap: () => setState(() => _i = null),
-          child: MouseRegion(
-            onHover: (e) => mover(e.localPosition),
-            onExit: (_) => setState(() => _i = null),
-            child: CustomPaint(size: Size(k.maxWidth, widget.alto), painter: _PintaCartera(widget.h, _i, widget.fmt)),
-          ),
+        bool z(PointerEvent e) => _z.puntero(e, k.maxWidth, 8, 56);
+        return Listener(
+          onPointerDown: z, onPointerUp: z, onPointerCancel: z,
+          onPointerMove: (e) { if (z(e)) setState(() => _i = null); },
+          onPointerSignal: (e) { if (e is PointerScrollEvent && z(e)) setState(() => _i = null); },
+          child: Stack(children: [
+            GestureDetector(
+              onTapDown: (d) => mover(d.localPosition),
+              onHorizontalDragUpdate: (d) => mover(d.localPosition),
+              onDoubleTap: () => setState(() { _i = null; _z.reiniciar(); }),
+              child: MouseRegion(
+                onHover: (e) => mover(e.localPosition),
+                onExit: (_) => setState(() => _i = null),
+                child: CustomPaint(size: Size(k.maxWidth, widget.alto), painter: _PintaCartera(v, _i, widget.fmt)),
+              ),
+            ),
+            if (_z.activo) etiquetaZoom(_z),
+          ]),
         );
       });
 }
@@ -632,7 +652,7 @@ class _PintaCartera extends CustomPainter {
           Offset(math.min(x(k), izq + w - 40), arriba + alto + 6));
     }
     // Cursor.
-    if (i != null) {
+    if (i != null && i! < n) {
       final k = i!;
       cv.drawLine(Offset(x(k), arriba), Offset(x(k), arriba + alto), Paint()..color = AppColors.mut.withOpacity(0.6)..strokeWidth = 0.8);
       cv.drawCircle(Offset(x(k), y(h.valor[k])), 4, Paint()..color = col);
@@ -662,8 +682,8 @@ class _PintaCartera extends CustomPainter {
 class MapaPosiciones extends StatelessWidget {
   final List<Pos> pos;
   final double alto;
-  final void Function(String)? alTocar;
-  const MapaPosiciones(this.pos, {super.key, this.alto = 230, this.alTocar});
+  final void Function(String)? alTocar, alMantener;
+  const MapaPosiciones(this.pos, {super.key, this.alto = 230, this.alTocar, this.alMantener});
 
   // Algoritmo «squarified»: rectángulos lo más cuadrados posible.
   static List<Rect> _rects(List<double> pesos, Rect r) {
@@ -710,6 +730,7 @@ class MapaPosiciones extends StatelessWidget {
         for (var i = 0; i < ps.length; i++)
           Positioned.fromRect(rect: rs[i].deflate(2), child: GestureDetector(
             onTap: alTocar == null ? null : () => alTocar!(ps[i].tk),
+            onLongPress: alMantener == null ? null : () => alMantener!(ps[i].tk),
             child: Container(
               padding: EdgeInsets.all(rs[i].height < 46 ? 2 : 8),
               decoration: BoxDecoration(
@@ -1125,7 +1146,8 @@ class TablaMisAcciones extends StatefulWidget {
   final VhModelo m;
   final void Function(String) abrir;
   final void Function(String, double)? comprar, vender;
-  const TablaMisAcciones(this.m, {super.key, required this.abrir, this.comprar, this.vender});
+  final void Function(String)? menu;
+  const TablaMisAcciones(this.m, {super.key, required this.abrir, this.comprar, this.vender, this.menu});
   @override
   State<TablaMisAcciones> createState() => _TablaMisAccionesState();
 }
@@ -1183,6 +1205,7 @@ class _TablaMisAccionesState extends State<TablaMisAcciones> {
               InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: () => setState(() => _abiertas.contains(p.tk) ? _abiertas.remove(p.tk) : _abiertas.add(p.tk)),
+                onLongPress: widget.menu == null ? null : () => widget.menu!(p.tk),
                 child: Padding(padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4), child: ancho ? _filaAncha(p, tot) : _filaAngosta(p, tot)),
               ),
               if (_abiertas.contains(p.tk)) _detalle(p),
@@ -1278,7 +1301,9 @@ class VistaCartera extends StatefulWidget {
   final VhModelo m;
   final void Function(String) abrir;
   final void Function(String, double)? comprar, vender;
-  const VistaCartera(this.m, {super.key, required this.abrir, this.comprar, this.vender});
+  // Mantener presionada una posición: menú de acciones rápidas.
+  final void Function(String)? menu;
+  const VistaCartera(this.m, {super.key, required this.abrir, this.comprar, this.vender, this.menu});
   @override
   State<VistaCartera> createState() => _VistaCarteraState();
 }
@@ -1303,11 +1328,11 @@ class _VistaCarteraState extends State<VistaCartera> {
           transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SizeTransition(sizeFactor: a, axisAlignment: -1, child: c)),
           child: _mapa
               ? Column(key: const ValueKey('mapa'), crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  MapaPosiciones(widget.m.pos, alto: 260, alTocar: widget.abrir),
+                  MapaPosiciones(widget.m.pos, alto: 260, alTocar: widget.abrir, alMantener: widget.menu),
                   const SizedBox(height: 6),
-                  const Nota('Tamaño = peso en tu cartera · color = cómo le va hoy · toca un activo para ver su análisis.'),
+                  const Nota('Tamaño = peso en tu cartera · color = cómo le va hoy · toca un activo para ver su análisis · mantenlo presionado para más acciones.'),
                 ])
-              : TablaMisAcciones(widget.m, key: const ValueKey('tabla'), abrir: widget.abrir, comprar: widget.comprar, vender: widget.vender),
+              : TablaMisAcciones(widget.m, key: const ValueKey('tabla'), abrir: widget.abrir, comprar: widget.comprar, vender: widget.vender, menu: widget.menu),
         ),
       ]));
 }

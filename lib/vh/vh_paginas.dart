@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 // Material Design.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 // Enlaces a Instagram y LinkedIn.
 import 'package:url_launcher/url_launcher.dart';
 // Paleta común.
@@ -192,7 +193,8 @@ class _VhInicioState extends State<VhInicio> {
       // ── Tu cartera: mapa o tabla ──
       if (m.pos.isNotEmpty) VistaCartera(m, abrir: (tk) => abrirAnalisis(context, m, tk),
           comprar: (tk, px) => dialogoOperacion(context, m, true, tk0: tk, precio: px),
-          vender: (tk, px) => dialogoOperacion(context, m, false, tk0: tk, precio: px)),
+          vender: (tk, px) => dialogoOperacion(context, m, false, tk0: tk, precio: px),
+          menu: (tk) => menuActivo(context, m, tk)),
       // ── Próximos eventos ──
       if (m.pos.isNotEmpty) const Titulo('Próximos eventos'),
       if (m.pos.isNotEmpty) EventosCartera(m.pos.map((p) => p.tk).toList()),
@@ -354,7 +356,7 @@ class VhCartera extends StatelessWidget {
         String media(String k) { final x = p.n(k); return x == null ? '—' : '${p.px > x ? 'sobre' : 'bajo'} ${usd(x, 0)}'; }
         // Fechas del mini gráfico (las trae el modo en vivo).
         final fs = ((p.m['spark_f'] as List?) ?? []).map((x) => DateTime.tryParse('$x')).whereType<DateTime>().toList();
-        return InkWell(onTap: () => abrirAnalisis(context, m, p.tk), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        return InkWell(onTap: () => abrirAnalisis(context, m, p.tk), onLongPress: () => menuActivo(context, m, p.tk), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             LogoActivo(p.tk, tam: 38),
             const SizedBox(width: 10),
@@ -557,7 +559,7 @@ class _VhAporteState extends State<VhAporte> {
         final veX = pos.isNotEmpty ? pos.first.ve : toD(tt['ve'] ?? rr['ve']);
         final desc = veX == null || veX == 0 ? null : 1 - px / veX;
         final ver = (tt['ver'] ?? rr['ver'])?.toString();
-        return InkWell(onTap: () => abrirAnalisis(context, m, '${x['tk']}'), borderRadius: BorderRadius.circular(16), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        return InkWell(onTap: () => abrirAnalisis(context, m, '${x['tk']}'), onLongPress: () => menuActivo(context, m, '${x['tk']}'), borderRadius: BorderRadius.circular(16), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             LogoActivo('${x['tk']}', tam: 28),
             const SizedBox(width: 8),
@@ -684,6 +686,7 @@ class _VhCandidatasState extends State<VhCandidatas> {
             SizedBox(width: w, child: InkWell(
               borderRadius: BorderRadius.circular(16),
               onTap: () => abrirAnalisis(context, m, '${t['tk']}'),
+              onLongPress: () => menuActivo(context, m, '${t['tk']}'),
               child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   LogoActivo('${t['tk']}', tam: 38),
@@ -822,6 +825,35 @@ class _VhHistorialState extends State<VhHistorial> {
 // ═════════════════════════ DIÁLOGOS (usuarios) ═════════════════════════
 
 /// Registrar una compra o una venta (ticker, acciones y precio).
+/// Menú de acciones rápidas de un activo (al mantenerlo presionado).
+void menuActivo(BuildContext context, VhModelo m, String tk) {
+  HapticFeedback.mediumImpact();
+  final p = m.pos.where((x) => x.tk == tk).firstOrNull;
+  Widget op(IconData i, String t, VoidCallback f, {Color? c}) => ListTile(
+        leading: Icon(i, color: c ?? const Color(0xFF6FB3FF)), title: Text(t, style: const TextStyle(fontWeight: FontWeight.w600)),
+        onTap: () { Navigator.pop(context); f(); });
+  showModalBottomSheet(
+    context: context, backgroundColor: AppColors.panel, showDragHandle: true,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      ListTile(
+        leading: LogoActivo(tk, tam: 38),
+        title: Text(tk, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Colores.de(tk))),
+        subtitle: p == null ? null : Text('${usd(p.px)} · ${pct(p.ch, 2)} hoy · ${nf(p.acc, p.acc % 1 == 0 ? 0 : 4)} acciones', style: TextStyle(color: colorDe(p.ch))),
+      ),
+      const Divider(height: 1),
+      op(Icons.query_stats, 'Ver análisis', () => abrirAnalisis(context, m, tk)),
+      op(Icons.add_shopping_cart, 'Registrar compra', () => dialogoOperacion(context, m, true, tk0: tk, precio: p?.px), c: AppColors.up),
+      if (p != null) op(Icons.sell_outlined, 'Registrar venta', () => dialogoOperacion(context, m, false, tk0: tk, precio: p.px), c: AppColors.down),
+      op(Icons.auto_awesome, 'Preguntar al Motor V.H.', () => abrirAsistente(context, m, ticker: tk, texto: 'Analiza $tk con el método', enviar: true)),
+      op(Icons.compare_arrows, 'Comparar con otra acción', () => abrirAsistente(context, m, ticker: tk, texto: 'Compara $tk con ')),
+      if (p != null) op(Icons.edit_note, 'Tesis y gatillos', () { final f = m.lista('fichas').where((x) => x['tk'] == tk).firstOrNull; if (f != null) dialogoTesis(context, m, f); }),
+      op(Icons.star_border, 'Seguir en mi lista', () => seguir(context, tk), c: AppColors.warn),
+      const SizedBox(height: 8),
+    ])),
+  );
+}
+
 Future<void> dialogoOperacion(BuildContext context, VhModelo m, bool compra, {String? tk0, double? precio}) async {
   // Campos: ticker, fecha, precio y la cantidad (en acciones o en dólares).
   final tk = TextEditingController(text: tk0 ?? ''), cant = TextEditingController(), px = TextEditingController(text: precio == null ? '' : precio.toStringAsFixed(2));

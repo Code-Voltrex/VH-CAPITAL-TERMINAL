@@ -175,7 +175,15 @@ class _VhShellState extends State<VhShell> {
               const VerticalDivider(width: 1),
               Expanded(child: _animado()),
             ])
-          : SafeArea(child: _animado()),
+          // En el teléfono: deslizar a izquierda o derecha cambia de pestaña (los gráficos tienen prioridad sobre su zona).
+          : SafeArea(child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragEnd: (d) {
+                final v = d.primaryVelocity ?? 0;
+                if (v < -650 && _i < _dest.length - 1) _ir(_i + 1);
+                if (v > 650 && _i > 0) _ir(_i - 1);
+              },
+              child: _animado())),
       // Asistente IA, disponible desde todas las pestañas.
       // Botón del Motor V.H. con los colores de la app (azul y verde).
       floatingActionButton: BotonIA(onTap: () => abrirAsistente(context, _m)),
