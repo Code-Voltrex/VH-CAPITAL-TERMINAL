@@ -301,11 +301,53 @@ class HistoriaCartera {
   // Dinero nuevo que entró cada día (para no confundirlo con ganancia) y si son horas de un día (1D).
   final List<double> flujos;
   final bool intradia;
-  HistoriaCartera(this.t, this.valor, this.invertido, {List<double>? flujos, this.intradia = false})
+  // Historia previa al registro (depósitos reales y cuadre con el bróker): índice de rentabilidad por día,
+  // puntos conocidos antes del primer día (fecha, índice, ganancia acumulada) y depósitos acumulados.
+  final List<double>? indice;
+  final List<(DateTime, double, double)> previos;
+  final List<(DateTime, double)> depositos;
+  final DateTime? cuadre;
+  HistoriaCartera(this.t, this.valor, this.invertido, {List<double>? flujos, this.intradia = false, this.indice, this.previos = const [], this.depositos = const [], this.cuadre})
       : flujos = flujos ?? List<double>.filled(t.length, 0);
+
+  bool get conPrevia => indice != null && previos.isNotEmpty;
 
   /// Recorte desde el índice i0.
   HistoriaCartera desde(int i0) => HistoriaCartera(t.sublist(i0), valor.sublist(i0), invertido.sublist(i0), flujos: flujos.sublist(i0), intradia: intradia);
+
+  double _dep(DateTime d) { var x = 0.0; for (final e in depositos) { if (!e.$1.isAfter(d)) x += e.$2; } return x; }
+
+  /// Período que parte en [desde] (base = último cierre ANTES de esa fecha, como el bróker).
+  /// Devuelve ganancia, rentabilidad ponderada por tiempo, el tramo a graficar, si se estimó y si usa la historia previa.
+  (double, double?, HistoriaCartera, bool, bool) periodo(DateTime desde) {
+    final i0 = t.lastIndexWhere((d) => d.isBefore(desde));
+    if (i0 >= 0 || !conPrevia) {
+      final h = desde_(i0 < 0 ? 0 : math.min(i0, t.length - 2));
+      final (g, r) = h.rendimiento();
+      return (g, r, h, false, false);
+    }
+    // Antes del registro: ganancia = (valor − depósitos) al final menos al inicio; rentabilidad = cociente de índices.
+    final b = desde.subtract(const Duration(days: 1));
+    final pts = [...previos, (t.first, indice!.first, valor.first - _dep(t.first))];
+    double ib, gb; var aprox = false;
+    if (!b.isAfter(pts.first.$1)) { ib = pts.first.$2; gb = pts.first.$3; }
+    else {
+      var k = 0;
+      while (k + 1 < pts.length && pts[k + 1].$1.isBefore(b)) { k++; }
+      final p0 = pts[k], p1 = pts[math.min(k + 1, pts.length - 1)];
+      final cerca = (DateTime x) => (x.difference(b).inDays).abs() <= 3;
+      if (cerca(p0.$1)) { ib = p0.$2; gb = p0.$3; }
+      else if (cerca(p1.$1)) { ib = p1.$2; gb = p1.$3; }
+      else {
+        final w = p1.$1 == p0.$1 ? 0.0 : b.difference(p0.$1).inHours / p1.$1.difference(p0.$1).inHours;
+        ib = p0.$2 * math.pow(p1.$2 / p0.$2, w); gb = p0.$3 + (p1.$3 - p0.$3) * w; aprox = true;
+      }
+    }
+    final gf = valor.last - _dep(t.last);
+    return (gf - gb, indice!.last / ib - 1, this, aprox, true);
+  }
+
+  HistoriaCartera desde_(int i0) => i0 <= 0 ? this : desde(i0);
 
   /// Ganancia del período (sin contar el dinero nuevo) y rentabilidad ponderada por tiempo (como los brókers).
   (double, double?) rendimiento() {
@@ -314,7 +356,8 @@ class HistoriaCartera {
     var r = 1.0;
     for (var k = 1; k < valor.length; k++) {
       g -= flujos[k];
-      if (valor[k - 1] > 0) r *= (valor[k] - flujos[k]) / valor[k - 1];
+      // El dinero nuevo entra al inicio del día (así calcula el bróker).
+      if (valor[k - 1] + flujos[k] > 0) r *= valor[k] / (valor[k - 1] + flujos[k]);
     }
     return (g, r - 1);
   }
@@ -379,16 +422,49 @@ class HistoriaCartera {
     final q = {for (final p in m.pos) p.tk: p.acc};
     for (final o in ops) { q[o.$2] = (q[o.$2] ?? 0) - o.$3; }
     q.updateAll((k, v) => v < 0 ? 0 : v);
-    // Hacia adelante: lo vendido queda como caja hasta reinvertirse; solo el dinero nuevo suma al capital invertido.
+    // Historia previa (admin): depósitos reales del bróker, dividendos y cuadre de rentabilidad.
+    final pv = m.d['previa'] is Map ? Map<String, dynamic>.from(m.d['previa'] as Map) : null;
+    final deps = <(DateTime, double)>[];
+    for (final e in (pv?['depositos'] as List?) ?? const []) {
+      final f = DateTime.tryParse('${(e as List)[0]}'), v = toD(e[1]);
+      if (f != null && v != null) deps.add((DateTime(f.year, f.month, f.day), v));
+    }
+    deps.sort((a, b) => a.$1.compareTo(b.$1));
+    final usarDeps = deps.isNotEmpty;
+    final divs = <(DateTime, double)>[];
+    if (usarDeps) {
+      for (final o in m.lista('historial')) {
+        if (o['t'] != 'DIVIDENDO') continue;
+        final f = dmy('${o['f']}'), v = toD(o['m']);
+        if (f != null && v != null) divs.add((f, v));
+      }
+    }
+    double entre(List<(DateTime, double)> l, DateTime? a, DateTime b) =>
+        l.where((e) => (a == null || e.$1.isAfter(a)) && !e.$1.isAfter(b)).fold(0.0, (x, e) => x + e.$2);
+    final t0 = fechas.first;
+    // Caja del primer día: la de hoy hacia atrás (depósitos, dividendos y operaciones posteriores).
     var caja = 0.0, nuevo = 0.0;
-    final valor = <double>[], nuevos = <double>[];
+    if (usarDeps) {
+      caja = m.efectivo - entre(deps, t0, DateTime(2100)) - entre(divs, t0, DateTime(2100));
+      for (final o in ops) { caja += o.$3 * o.$4; }
+    }
+    // Hacia adelante: lo vendido queda como caja hasta reinvertirse; el dinero nuevo no es ganancia.
+    final valor = <double>[], nuevos = <double>[], flujosD = <double>[];
     final idx = {for (final t in series.keys) t: 0};
     var j = 0;
+    DateTime? prev;
     for (final d in fechas) {
+      if (usarDeps) {
+        final fl = prev == null ? 0.0 : entre(deps, prev, d);
+        caja += fl + (prev == null ? 0.0 : entre(divs, prev, d));
+        flujosD.add(fl);
+      }
       while (j < ops.length && !ops[j].$1.isAfter(d)) {
         final o = ops[j++];
         final monto = o.$3.abs() * o.$4;
-        if (o.$3 > 0) {
+        if (usarDeps) {
+          caja -= o.$3 * o.$4;
+        } else if (o.$3 > 0) {
           final deCaja = math.min(caja, monto);
           caja -= deCaja; nuevo += monto - deCaja;
         } else {
@@ -409,14 +485,50 @@ class HistoriaCartera {
       }
       valor.add(v);
       nuevos.add(nuevo);
+      prev = d;
     }
-    final flujos = [for (var k = 0; k < nuevos.length; k++) k == 0 ? 0.0 : nuevos[k] - nuevos[k - 1]];
-    // Capital invertido: base inicial + dinero nuevo; la base se fija para que hoy la ganancia sea la misma de tu cartera.
     final costoHoy = m.costo;
-    final base0 = math.max(0.0, costoHoy + caja - nuevo);
-    final inv = <double>[for (final x in nuevos) base0 + x];
-    if (m.valor > 0) { valor[valor.length - 1] = m.valor + caja; inv[inv.length - 1] = costoHoy + caja; }
-    _ultima = HistoriaCartera(fechas, valor, inv, flujos: flujos);
+    if (m.valor > 0) valor[valor.length - 1] = m.valor + (usarDeps ? m.efectivo : caja);
+    if (!usarDeps) {
+      final flujos = [for (var k = 0; k < nuevos.length; k++) k == 0 ? 0.0 : nuevos[k] - nuevos[k - 1]];
+      // Capital invertido: base inicial + dinero nuevo; la base se fija para que hoy la ganancia sea la misma de tu cartera.
+      final base0 = math.max(0.0, costoHoy + caja - nuevo);
+      final inv = <double>[for (final x in nuevos) base0 + x];
+      if (m.valor > 0) inv[inv.length - 1] = costoHoy + caja;
+      _ultima = HistoriaCartera(fechas, valor, inv, flujos: flujos);
+    } else {
+      // Capital invertido = depósitos acumulados. Índice ponderado por tiempo, calzado con el cuadre del bróker.
+      final inv = [for (final d in fechas) entre(deps, null, d)];
+      final ind = <double>[1.0];
+      for (var k = 1; k < valor.length; k++) { ind.add(ind.last * (valor[k - 1] + flujosD[k] > 0 ? valor[k] / (valor[k - 1] + flujosD[k]) : 1)); }
+      final cq = pv?['cuadre'] is Map ? Map<String, dynamic>.from(pv!['cuadre'] as Map) : null;
+      final previos = <(DateTime, double, double)>[(deps.first.$1.subtract(const Duration(days: 1)), 1.0, 0.0)];
+      DateTime? fc = cq == null ? null : DateTime.tryParse('${cq['fecha']}');
+      List<double>? indice;
+      if (fc != null) {
+        final ia = fechas.lastIndexWhere((d) => !DateTime(d.year, d.month, d.day).isAfter(fc));
+        final ini = toD((cq!['inicio'] as List?)?[1]);
+        if (ia >= 0 && ini != null) {
+          final esc = (1 + ini / 100) / ind[ia];
+          indice = [for (final x in ind) x * esc];
+          final va = (toD(cq['acciones']) ?? 0) + (toD(cq['caja']) ?? 0);
+          final ii = indice[ia];
+          // Puntos del bróker antes del registro: inicio del año y hace un año (base = cierre anterior).
+          for (final (clave, base) in [
+            ('ytd', DateTime(fc.year, 1, 1).subtract(const Duration(days: 1))),
+            ('a1', DateTime(fc.year - 1, fc.month, fc.day).subtract(const Duration(days: 1))),
+          ]) {
+            final l = cq[clave] as List?;
+            final gp = toD(l?[0]), rp = toD(l?[1]);
+            if (gp == null || rp == null || !base.isBefore(t0)) continue;
+            final vb = va - entre(deps, base, fc) - gp;
+            previos.add((base, ii / (1 + rp / 100), vb - entre(deps, null, base)));
+          }
+          previos.sort((a, b) => a.$1.compareTo(b.$1));
+        }
+      }
+      _ultima = HistoriaCartera(fechas, valor, inv, flujos: flujosD, indice: indice, previos: indice == null ? const [] : previos, depositos: deps, cuadre: fc);
+    }
     _cuando = DateTime.now();
     _firma = firma;
     return _ultima;
@@ -947,29 +1059,28 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
         if (s.connectionState != ConnectionState.done) return const SizedBox(height: 280, child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
         final h = s.data;
         if (h == null) return SizedBox(height: 80, child: Center(child: Nota(_r == '1D' ? 'Sin datos de hoy (mercado cerrado o sin conexión).' : 'Aún no hay historia para graficar.')));
-        // Recorte por rango (como el bróker: 1D, 1S, MTD, 1M, YTD, 1A, Inicio).
+        // Rango como el bróker (1D, 1S, MTD, 1M, YTD, 1A, Inicio): base = último cierre antes del inicio del período.
         HistoriaCartera hh = h;
-        var desdeInicio = false;
-        if (_r != '1D') {
+        var desdeInicio = false, aprox = false, previa = false;
+        double g; double? r;
+        if (_r == '1D') {
+          (g, r) = h.rendimiento();
+        } else {
           final fin = h.t.last;
           final desde = switch (_r) {
-            '1S' => fin.subtract(const Duration(days: 7)),
-            'MTD' => DateTime(fin.year, fin.month, 1).subtract(const Duration(days: 1)),
+            '1S' => DateTime(fin.year, fin.month, fin.day - 7),
+            'MTD' => DateTime(fin.year, fin.month, 1),
             '1M' => DateTime(fin.year, fin.month - 1, fin.day),
-            'YTD' => DateTime(fin.year - 1, 12, 31),
+            'YTD' => DateTime(fin.year, 1, 1),
             '1A' => DateTime(fin.year - 1, fin.month, fin.day),
-            _ => h.t.first,
+            _ => DateTime(1900),
           };
-          var i0 = h.t.lastIndexWhere((d) => !d.isAfter(desde));
-          if (i0 < 0) i0 = 0;
-          if (h.t.length - i0 < 2) i0 = math.max(0, h.t.length - 2);
-          desdeInicio = i0 == 0;
-          hh = h.desde(i0);
+          (g, r, hh, aprox, previa) = h.periodo(desde);
+          desdeInicio = !previa && !h.conPrevia && !h.t.first.isBefore(desde);
         }
-        final (g, r) = hh.rendimiento();
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Text('${g >= 0 ? '+' : ''}${m.din(g, 2)}', style: TextStyle(color: colorDe(g), fontWeight: FontWeight.w800, fontSize: 15)),
+            Text('${aprox ? '≈ ' : ''}${g >= 0 ? '+' : ''}${m.din(g, 2)}', style: TextStyle(color: colorDe(g), fontWeight: FontWeight.w800, fontSize: 15)),
             const SizedBox(width: 8),
             ChipCambio(r),
             const SizedBox(width: 8),
@@ -989,12 +1100,14 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
             _ley(g >= 0 ? AppColors.up : AppColors.down, _r == '1D' ? 'Valor de hoy' : 'Valor (acciones + caja)'),
             _ley(const Color(0xFF9FB3C8), _r == '1D' ? 'Cierre anterior' : 'Capital invertido'),
           ]),
+          if (previa) Padding(padding: const EdgeInsets.only(top: 4), child: Nota('Detalle diario desde el ${_dmy(h.t.first)}. Antes: tus depósitos reales en Racional y el cuadre del bróker del ${h.cuadre == null ? '' : _dmy(h.cuadre!)}${aprox ? ' (≈ estimado entre esos puntos)' : ''}. El gráfico muestra el tramo con detalle diario.')),
           if (desdeInicio) Padding(padding: EdgeInsets.only(top: 4), child: Nota('Tu registro de operaciones parte el ${h.t.first.day.toString().padLeft(2, '0')}-${h.t.first.month.toString().padLeft(2, '0')}-${h.t.first.year}: este período se calcula desde esa fecha hasta que cargue tu historial completo.')),
         ]);
       }),
     ]));
   }
 
+  static String _dmy(DateTime d) => '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
   static String _etiqueta(String r) => const {
         '1D': 'hoy', '1S': 'última semana', 'MTD': 'en lo que va del mes', '1M': 'último mes', 'YTD': 'en lo que va del año', '1A': 'último año', 'Inicio': 'desde el inicio'}[r] ?? '';
 
