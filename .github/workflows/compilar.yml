@@ -90,6 +90,24 @@ jobs:
           choco install innosetup --no-progress -y
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DVersion=2.0.${{ github.run_number }} instalador/vhcapital.iss
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "VH-Capital-Windows-portable-${{ github.run_number }}.zip"
+      # Paquete para Microsoft Store (.msix): la Store lo firma con su certificado, así Windows no muestra el aviso de
+      # SmartScreen. Se crea solo cuando existen las variables del repositorio con la identidad que da Partner Center
+      # (Producto → Identidad del producto). No son secretas.
+      - name: Paquete Microsoft Store
+        if: ${{ vars.STORE_IDENTITY_NAME != '' }}
+        shell: pwsh
+        run: |
+          dart pub add --dev msix
+          dart run msix:create --store --build-windows false `
+            --display-name "V.H. Capital" `
+            --identity-name "${{ vars.STORE_IDENTITY_NAME }}" `
+            --publisher "${{ vars.STORE_PUBLISHER }}" `
+            --publisher-display-name "${{ vars.STORE_PUBLISHER_NAME }}" `
+            --version 2.0.${{ github.run_number }}.0 `
+            --logo-path assets/vh_icono.png `
+            --capabilities internetClient `
+            --languages es-cl `
+            --output-path . --output-name "VH-Capital-Store-${{ github.run_number }}"
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: "VH-Capital-*" }
 
