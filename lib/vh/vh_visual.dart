@@ -366,8 +366,8 @@ class HistoriaCartera {
     }
     // Capital invertido: base inicial + dinero nuevo; la base se fija para que hoy la ganancia sea la misma de tu cartera.
     final costoHoy = m.costo;
-    final base = math.max(0.0, costoHoy + caja - nuevo);
-    final inv = [for (final x in nuevos) base + x];
+    final base0 = math.max(0.0, costoHoy + caja - nuevo);
+    final inv = <double>[for (final x in nuevos) base0 + x];
     if (m.valor > 0) { valor[valor.length - 1] = m.valor + caja; inv[inv.length - 1] = costoHoy + caja; }
     _ultima = HistoriaCartera(fechas, valor, inv);
     _cuando = DateTime.now();
