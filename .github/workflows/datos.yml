@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
     paths: ["datos/**"]
+  # Cada día hábil tras el cierre de EE.UU. (19:10 en Chile): el Motor V.H. aprende y se renuevan el Top 10 y Finnhub.
+  # Corre solo en GitHub: no usa el computador ni Claude.
+  schedule:
+    - cron: "10 22 * * 1-5"
   workflow_dispatch:
 
 jobs:
