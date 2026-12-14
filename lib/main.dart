@@ -11,6 +11,9 @@ import 'config.dart';
 import 'theme.dart';
 // Pantalla que decide entre Login y Home según la sesión.
 import 'screens/auth_gate.dart';
+// Preferencias locales y colores por activo.
+import 'package:shared_preferences/shared_preferences.dart';
+import 'vh/vh_visual.dart';
 
 // Punto de entrada de la app; async porque cargamos .env e iniciamos Supabase.
 Future<void> main() async {
@@ -25,6 +28,13 @@ Future<void> main() async {
     // Clave pública anon (segura en cliente).
     anonKey: Config.supabaseAnonKey,
   );
+  // Sin «mantener sesión abierta», cada vez que se abre la app se pide iniciar sesión de nuevo.
+  final sp = await SharedPreferences.getInstance();
+  if (sp.getString('vh_mantener') != '1' && Supabase.instance.client.auth.currentSession != null) {
+    try { await Supabase.instance.client.auth.signOut(); } catch (_) {}
+  }
+  // Colores aprendidos de los logos.
+  await Colores.iniciar();
   // Arranca la app montando el widget raíz.
   runApp(const VhCapitalApp());
 }

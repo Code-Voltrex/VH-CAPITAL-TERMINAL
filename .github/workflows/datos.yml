@@ -26,3 +26,8 @@ jobs:
       - name: Motor V.H. aprende (memoria, señales y resultados reales)
         continue-on-error: true
         run: python3 herramientas/motor_aprender.py
+      - name: Mercado y fundamentos (Top 10 de EE.UU. y Finnhub)
+        continue-on-error: true
+        env:
+          FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
+        run: python3 herramientas/datos_mercado.py

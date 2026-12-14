@@ -4,6 +4,7 @@
 // Codificación/decodificación JSON.
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 // ChangeNotifier para avisar a las pantallas cuando cambian los datos.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +20,8 @@ import '../services/api_client.dart';
 import '../services/portfolio_service.dart';
 // Registro anónimo de eventos para la IA.
 import '../services/ai_service.dart';
+// Colores y fundamentos por activo.
+import 'vh_visual.dart';
 // Utilidades de números.
 import 'vh_util.dart';
 
@@ -56,7 +59,7 @@ class Pos {
   double? get venta1 => ve == null ? null : ve! * 1.35;
   double? get venta2 => ve == null ? null : ve! * 1.55;
   // Color de marca del ticker.
-  Color get color => hexColor(m['color'] as String?);
+  Color get color => Colores.de(tk);
   // Serie de cierres para el mini gráfico.
   List<double> get spark =>
       ((m['spark'] as List?) ?? []).map((x) => toD(x) ?? 0).toList();
@@ -75,6 +78,75 @@ class VhModelo extends ChangeNotifier {
   // Usuario público y si muestra su cartera en el buscador (solo cuentas no admin; el admin también puede cambiarlo).
   String? usuario;
   bool carteraPublica = false;
+  // Perfil: nombre visible, foto, bio, desde cuándo invierte, correo, moneda principal, montos ocultos y aporte.
+  String? nombre, avatarUrl, bio, email;
+  DateTime? desde;
+  String moneda = 'USD';
+  bool ocultar = false;
+  double? aporteClp;
+
+  /// Dólar del día (USD/CLP) para mostrar montos en pesos.
+  double get dolar => toD(((d?['macro'] as Map?)?['USD/CLP'] as Map?)?['px']) ?? toD(d?['dolar']) ?? 1000;
+
+  /// Monto de la cartera en la moneda elegida, o oculto (••••) si el usuario lo pidió.
+  String din(double? x, [int dec = 0]) {
+    if (x == null) return '—';
+    if (ocultar) return '••••••';
+    if (moneda == 'CLP') return '${x < 0 ? '−' : ''}CLP ${nf((x * dolar).abs(), 0)}';
+    return usd(x, dec);
+  }
+
+  /// Muestra u oculta los montos (se recuerda en el perfil).
+  Future<void> alternarOcultar() async {
+    ocultar = !ocultar;
+    notifyListeners();
+    await guardarPerfil({'ocultar_montos': ocultar});
+  }
+
+  /// Guarda cambios del perfil en Supabase.
+  Future<String?> guardarPerfil(Map<String, dynamic> cambios) async {
+    final uid = demo ? null : Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) { _perfilDe(cambios); notifyListeners(); return null; }
+    try {
+      await Supabase.instance.client.from('profiles').update({...cambios, 'actualizado': DateTime.now().toIso8601String()}).eq('id', uid);
+      _perfilDe(cambios);
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'No se pudo guardar: $e';
+    }
+  }
+
+  // Aplica a la memoria los campos del perfil.
+  void _perfilDe(Map p) {
+    if (p.containsKey('usuario')) usuario = p['usuario'] as String?;
+    if (p.containsKey('cartera_publica')) carteraPublica = p['cartera_publica'] == true;
+    if (p.containsKey('nombre')) nombre = p['nombre'] as String?;
+    if (p.containsKey('avatar_url')) avatarUrl = p['avatar_url'] as String?;
+    if (p.containsKey('bio')) bio = p['bio'] as String?;
+    if (p.containsKey('desde')) desde = DateTime.tryParse('${p['desde']}');
+    if (p.containsKey('moneda')) moneda = p['moneda'] == 'CLP' ? 'CLP' : 'USD';
+    if (p.containsKey('ocultar_montos')) ocultar = p['ocultar_montos'] == true;
+    if (p.containsKey('aporte_clp')) aporteClp = toD(p['aporte_clp']);
+  }
+
+  /// Sube la foto de perfil (Supabase Storage) y guarda su dirección.
+  Future<String?> subirFoto(List<int> bytes, String ext) async {
+    final c = Supabase.instance.client;
+    final uid = c.auth.currentUser?.id;
+    if (uid == null) return 'Inicia sesión';
+    if (bytes.length > 4 * 1024 * 1024) return 'La foto pesa más de 4 MB: elige una más liviana.';
+    try {
+      final e = ext.toLowerCase().replaceAll('jpeg', 'jpg');
+      final ruta = '$uid/perfil.$e';
+      await c.storage.from('avatars').uploadBinary(ruta, Uint8List.fromList(bytes),
+          fileOptions: FileOptions(upsert: true, contentType: e == 'png' ? 'image/png' : e == 'webp' ? 'image/webp' : 'image/jpeg'));
+      final url = '${c.storage.from('avatars').getPublicUrl(ruta)}?v=${DateTime.now().millisecondsSinceEpoch}';
+      return await guardarPerfil({'avatar_url': url});
+    } catch (e) {
+      return 'No se pudo subir la foto: $e';
+    }
+  }
   // Paquete de datos completo (null mientras carga).
   Map<String, dynamic>? d;
   // Fecha de subida a Supabase.
@@ -205,9 +277,15 @@ class VhModelo extends ChangeNotifier {
   // Lee usuario y visibilidad del perfil propio.
   Future<void> _leerPerfil(String uid) async {
     try {
-      final p = await Supabase.instance.client.from('profiles').select('usuario, cartera_publica').eq('id', uid).maybeSingle();
-      usuario = p?['usuario'] as String?;
-      carteraPublica = p?['cartera_publica'] == true;
+      email = Supabase.instance.client.auth.currentUser?.email;
+      Map? p;
+      try {
+        p = await Supabase.instance.client.from('profiles').select('usuario, cartera_publica, nombre, avatar_url, bio, desde, moneda, ocultar_montos, aporte_clp').eq('id', uid).maybeSingle();
+      } catch (_) {
+        // Sin las columnas nuevas del perfil (SQL sin correr): lo básico.
+        p = await Supabase.instance.client.from('profiles').select('usuario, cartera_publica').eq('id', uid).maybeSingle();
+      }
+      if (p != null) _perfilDe(p);
     } catch (_) {
       // Sin columnas nuevas (SQL sin correr): el buscador queda oculto.
     }
@@ -353,6 +431,9 @@ class VhModelo extends ChangeNotifier {
     // Reconstruye las posiciones ordenadas por valor.
     pos = lista('posiciones').map((m) => Pos(m)).toList()
       ..sort((a, b) => b.valor.compareTo(a.valor));
+    // Colores sin choques para la cartera y el Top 10; fundamentos (logos, analistas) en una consulta.
+    Colores.asignar([...pos.map((p) => p.tk), ...lista('top10').map((t) => '${t['tk']}')]);
+    if (!demo) Fund.cargar([...pos.map((p) => p.tk), ...lista('top10').map((t) => '${t['tk']}')]);
     // Los precios en vivo se pierden al recargar el paquete.
     horaVivo = null;
   }

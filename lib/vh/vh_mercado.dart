@@ -20,6 +20,8 @@ import 'vh_paginas.dart';
 import 'vh_util.dart';
 // Asistente IA y registro anónimo de búsquedas (tendencias).
 import 'vh_asistente.dart';
+// Logos, colores, Top 10, analistas, noticias.
+import 'vh_visual.dart';
 import '../services/ai_service.dart';
 
 /// Serie de precios de un símbolo (Yahoo).
@@ -33,7 +35,9 @@ class Serie {
   final double precio;
   final double? previo;
   final bool abierto;
-  Serie(this.sym, this.nombre, this.moneda, this.bolsa, this.tipo, this.t, this.h, this.l, this.c, this.v, this.precio, this.previo, this.abierto);
+  // Dividendos pagados (fecha ex-dividendo y monto por acción), si se pidieron.
+  final List<(DateTime, double)> div;
+  Serie(this.sym, this.nombre, this.moneda, this.bolsa, this.tipo, this.t, this.h, this.l, this.c, this.v, this.precio, this.previo, this.abierto, {this.div = const []});
   // Variación del día frente al cierre anterior.
   double? get cambioDia => previo == null || previo == 0 ? null : precio / previo! - 1;
 }
@@ -41,7 +45,7 @@ class Serie {
 /// Acceso a Yahoo Finance.
 class Mercado {
   // Pide un JSON (directo en Android y Windows; por el proxy en la web).
-  static Future<dynamic> _json(String url) async {
+  static Future<dynamic> json(String url) async {
     if (kIsWeb) {
       // En la web se usa el proxy; si no hay proxy configurado (vista de prueba), se intenta directo.
       try { return await ApiClient.passthrough(url); } catch (_) {}
@@ -52,9 +56,9 @@ class Mercado {
   }
 
   /// Velas de un símbolo en un rango (1d, 5d, 1mo, 6mo, ytd, 1y, 5y, max) e intervalo (5m, 30m, 1d, 1wk, 1mo).
-  static Future<Serie?> serie(String sym, {String rango = '1y', String intervalo = '1d'}) async {
+  static Future<Serie?> serie(String sym, {String rango = '1y', String intervalo = '1d', bool eventos = false}) async {
     try {
-      final j = await _json('https://query1.finance.yahoo.com/v8/finance/chart/${Uri.encodeComponent(sym)}?range=$rango&interval=$intervalo&includePrePost=false');
+      final j = await json('https://query1.finance.yahoo.com/v8/finance/chart/${Uri.encodeComponent(sym)}?range=$rango&interval=$intervalo&includePrePost=false${eventos ? '&events=div' : ''}');
       final res = j['chart']['result'][0];
       final m = res['meta'];
       final q = res['indicators']['quote'][0];
@@ -84,8 +88,12 @@ class Mercado {
       final abierto = per != null && (toD(per['start']) ?? 0) <= ahora && ahora < (toD(per['end']) ?? 0);
       // Cierre anterior: en 1 día Yahoo lo da como chartPreviousClose; en velas diarias, el penúltimo cierre.
       final previo = rango == '1d' ? (toD(m['chartPreviousClose']) ?? toD(m['previousClose'])) : (c.length > 1 ? c[c.length - 2] : null);
+      final dv = <(DateTime, double)>[
+        for (final e in ((res['events']?['dividends'] as Map?) ?? {}).values)
+          (DateTime.fromMillisecondsSinceEpoch(((toD((e as Map)['date']) ?? 0).toInt() + off) * 1000, isUtc: true), toD(e['amount']) ?? 0)
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
       return Serie(sym.toUpperCase(), '${m['longName'] ?? m['shortName'] ?? sym}', '${m['currency'] ?? 'USD'}',
-          '${m['fullExchangeName'] ?? m['exchangeName'] ?? ''}', '${m['instrumentType'] ?? ''}', t, h, l, c, v, px, previo, abierto);
+          '${m['fullExchangeName'] ?? m['exchangeName'] ?? ''}', '${m['instrumentType'] ?? ''}', t, h, l, c, v, px, previo, abierto, div: dv);
     } catch (_) {
       return null;
     }
@@ -95,7 +103,7 @@ class Mercado {
   static Future<List<Map<String, String>>> buscar(String q) async {
     if (q.trim().isEmpty) return [];
     try {
-      final j = await _json('https://query1.finance.yahoo.com/v1/finance/search?q=${Uri.encodeComponent(q.trim())}&quotesCount=12&newsCount=0&listsCount=0');
+      final j = await json('https://query1.finance.yahoo.com/v1/finance/search?q=${Uri.encodeComponent(q.trim())}&quotesCount=12&newsCount=0&listsCount=0');
       return [
         for (final x in (j['quotes'] as List? ?? []))
           if ((x as Map)['symbol'] != null && const ['EQUITY', 'ETF', 'CRYPTOCURRENCY', 'INDEX', 'CURRENCY', 'FUTURE', 'MUTUALFUND'].contains(x['quoteType']))
@@ -231,12 +239,13 @@ class _VhMercadoState extends State<VhMercado> {
     final ch = s?.cambioDia;
     return InkWell(
       onTap: () => _abrir(sym),
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(14),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-        decoration: BoxDecoration(color: AppColors.panel, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+        decoration: BoxDecoration(color: const Color(0xFF10151F), border: Border.all(color: const Color(0xFF1E2736)), borderRadius: BorderRadius.circular(14)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
+            if (sub != null) ...[LogoActivo(sym, tam: 22), const SizedBox(width: 6)],
             Expanded(child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
             Text(pct(ch, 2), style: TextStyle(color: colorDe(ch), fontSize: 12, fontWeight: FontWeight.w700)),
           ]),
@@ -251,12 +260,14 @@ class _VhMercadoState extends State<VhMercado> {
   // Tarjeta de una posición propia (precio en vivo del modelo).
   Widget _tarjetaPos(Pos p) => InkWell(
         onTap: () => _abrir(p.tk),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-          decoration: BoxDecoration(color: AppColors.panel, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+          decoration: BoxDecoration(color: const Color(0xFF10151F), border: Border.all(color: const Color(0xFF1E2736)), borderRadius: BorderRadius.circular(14)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
+              LogoActivo(p.tk, tam: 22),
+              const SizedBox(width: 6),
               Expanded(child: Text(p.tk, style: TextStyle(color: p.color, fontSize: 14, fontWeight: FontWeight.w800))),
               Text(pct(p.ch, 2), style: TextStyle(color: colorDe(p.ch), fontSize: 12, fontWeight: FontWeight.w700)),
             ]),
@@ -303,6 +314,7 @@ class _VhMercadoState extends State<VhMercado> {
         if (_buscando) const Padding(padding: EdgeInsets.only(top: 4), child: LinearProgressIndicator(minHeight: 2)),
         if (_res.isNotEmpty) Panel(child: Column(children: _res.map((r) => ListTile(
               dense: true, contentPadding: EdgeInsets.zero,
+              leading: LogoActivo(r['sym']!, tam: 30),
               title: Text.rich(TextSpan(children: [
                 TextSpan(text: r['sym'], style: const TextStyle(fontWeight: FontWeight.w800)),
                 TextSpan(text: '  ${r['nombre']}', style: const TextStyle(color: AppColors.mut)),
@@ -317,6 +329,9 @@ class _VhMercadoState extends State<VhMercado> {
           Nota(_hora == null ? 'cargando…' : 'Yahoo Finance · ${_hora!.hour.toString().padLeft(2, '0')}:${_hora!.minute.toString().padLeft(2, '0')}'),
         ]),
         _grilla([for (final x in _mercadoHoy) _tarjeta(x.$1, x.$2, _hoy[x.$2], dec: x.$3)]),
+        // Top 10 de EE.UU.
+        const Titulo('Top 10 de EE.UU.: mayores subidas y bajadas'),
+        TopMovers(abrir: _abrir),
         // Tus posiciones.
         if (pos.isNotEmpty) const Titulo('Tus posiciones'),
         if (pos.isNotEmpty) _grilla([for (final p in pos) _tarjetaPos(p)]),
@@ -351,6 +366,8 @@ class _VhAnalisisState extends State<VhAnalisis> {
   int _r = 5;
   // Serie del gráfico y serie diaria de 2 años (para indicadores y medias).
   Serie? _g, _d;
+  // Serie de 5 años semanal con dividendos (rendimientos largos y dividendos).
+  Serie? _l;
   Map<String, double?> _ind = {};
   bool _cargando = true, _sigo = false, _medias = true;
   String? _error;
@@ -373,12 +390,15 @@ class _VhAnalisisState extends State<VhAnalisis> {
     final r = _rangos[_r];
     final res = await Future.wait([
       Mercado.serie(widget.sym, rango: '2y', intervalo: '1d'),
+      Mercado.serie(widget.sym, rango: '5y', intervalo: '1wk', eventos: true),
       if (r.$2 != '1y' && r.$2 != '2y') Mercado.serie(widget.sym, rango: r.$2, intervalo: r.$3),
     ]);
+    Fund.cargar([widget.sym]).then((_) { if (mounted) setState(() {}); });
     if (!mounted) return;
     setState(() {
       _d = res[0] ?? _d;
-      _g = res.length > 1 ? (res[1] ?? _g) : _recorte(_d);
+      _l = res[1] ?? _l;
+      _g = res.length > 2 ? (res[2] ?? _g) : _recorte(_d);
       _ind = _d == null ? {} : Mercado.indicadores(_d!);
       _error = _d == null && _g == null ? 'No encontré datos para «${widget.sym}». Revisa el ticker (en cripto usa el formato BTC-USD).' : null;
       _cargando = false;
@@ -391,6 +411,81 @@ class _VhAnalisisState extends State<VhAnalisis> {
     final lim = s.t.last.subtract(const Duration(days: 365));
     final i = math.max(0, s.t.indexWhere((d) => d.isAfter(lim)));
     return Serie(s.sym, s.nombre, s.moneda, s.bolsa, s.tipo, s.t.sublist(i), s.h.sublist(i), s.l.sublist(i), s.c.sublist(i), s.v.sublist(i), s.precio, s.previo, s.abierto);
+  }
+
+  // Rendimiento por calendario: precio de hoy contra el cierre de hace «dias» días.
+  double? _ret(Serie? s, int dias) {
+    if (s == null || s.t.length < 2) return null;
+    final lim = s.t.last.subtract(Duration(days: dias));
+    final k = s.t.lastIndexWhere((d) => !d.isAfter(lim));
+    if (k < 0) return null;
+    return s.precio / s.c[k] - 1;
+  }
+
+  // Valor esperado del DCF del método (ranking o tu posición).
+  double? _veDe(VhModelo? m, String sym) {
+    if (m == null) return null;
+    final r = m.lista('ranking').where((x) => '${x['tk']}' == sym).firstOrNull;
+    return toD(r?['ve']) ?? m.pos.where((p) => p.tk == sym).firstOrNull?.ve;
+  }
+
+  // Bloques de analistas y estadísticas clave (si hay datos de Finnhub).
+  List<Widget> _fundamentos(String sym, Serie s) {
+    final f = Fund.de(sym);
+    if (f == null) return const [];
+    final a = f['analistas'] as Map?, me = f['metricas'] as Map?, pe = f['perfil'] as Map?, r = f['resultados'] as Map?;
+    String num(Object? x, [int d = 2]) => toD(x) == null ? '—' : nf(toD(x), d);
+    String porc(Object? x) => toD(x) == null ? '—' : '${nf(toD(x), 1)}%';
+    final cap = toD(pe?['cap_musd']);
+    return [
+      if (a != null) ...[
+        const Titulo('Recomendación de analistas'),
+        Panel(child: MedidorAnalistas(Map<String, dynamic>.from(a))),
+      ],
+      if (me != null || pe != null) ...[
+        const Titulo('Estadísticas clave'),
+        Panel(child: Grilla([
+          Dato('Capitalización', cap == null ? '—' : cap >= 1e6 ? 'US\$${nf(cap / 1e6, 2)} B' : 'US\$${nf(cap / 1e3, 1)} mil M'),
+          Dato('P/E (12 meses)', num(me?['pe'], 1)),
+          Dato('P/E adelantado', num(me?['pe_adelantado'], 1)),
+          Dato('BPA (12 meses)', toD(me?['eps']) == null ? '—' : usd(toD(me?['eps']))),
+          Dato('Rentab. dividendo', porc(me?['div_yield'])),
+          Dato('Beta', num(me?['beta'])),
+          Dato('Margen neto', porc(me?['margen_neto'])),
+          Dato('ROE', porc(me?['roe'])),
+          Dato('Crec. ingresos (año)', porc(me?['crec_ingresos'])),
+          Dato('País · industria', '${pe?['pais'] ?? '—'} · ${pe?['industria'] ?? '—'}'),
+          Dato('Próximos resultados', r?['fecha'] == null ? '—' : '${'${r!['fecha']}'.split('-').reversed.join('-')}${r['hora'] == 'bmo' ? ' (antes de abrir)' : r['hora'] == 'amc' ? ' (tras el cierre)' : ''}'),
+          Dato('Actualizado', '${f['actualizado'] ?? ''}'.split('T').first.split('-').reversed.join('-')),
+        ])),
+        const Nota('Fuente: Finnhub (se actualiza cada día hábil desde GitHub).'),
+      ],
+    ];
+  }
+
+  // Dividendos: último pago, pagos al año, rentabilidad y próxima fecha estimada.
+  Widget _dividendos(Serie l, double precio) {
+    final d = l.div;
+    final hace1a = DateTime.now().subtract(const Duration(days: 365));
+    final anual = d.where((x) => x.$1.isAfter(hace1a)).fold<double>(0, (a, x) => a + x.$2);
+    DateTime? prox;
+    if (d.length >= 2) {
+      final gaps = [for (var i = 1; i < d.length; i++) d[i].$1.difference(d[i - 1].$1).inDays]..sort();
+      final gap = gaps[gaps.length ~/ 2];
+      prox = d.last.$1.add(Duration(days: gap));
+      while (prox!.isBefore(DateTime.now())) { prox = prox.add(Duration(days: gap)); }
+    }
+    String f(DateTime x) => '${x.day.toString().padLeft(2, '0')}-${x.month.toString().padLeft(2, '0')}-${x.year}';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Grilla([
+        Dato('Último dividendo', '${usd(d.last.$2, 3)} · ${f(d.last.$1)}'),
+        Dato('Últimos 12 meses', usd(anual, 3)),
+        Dato('Rentabilidad', pct(precio == 0 ? null : anual / precio, 2, false)),
+        Dato('Próxima fecha ex [E]', prox == null ? '—' : f(prox)),
+      ]),
+      const SizedBox(height: 6),
+      const Nota('Montos brutos por acción (Yahoo Finance). En Chile: retención de EE.UU. (normalmente 15% con W-8BEN) y luego Global Complementario.'),
+    ]);
   }
 
   // Medias alineadas con la serie del gráfico (solo en rangos de velas diarias).
@@ -431,7 +526,12 @@ class _VhAnalisisState extends State<VhAnalisis> {
               ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Aviso(_error!, color: AppColors.down)))
               : Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1000), child: ListView(padding: const EdgeInsets.fromLTRB(14, 10, 14, 28), children: [
                   // Encabezado: nombre, bolsa, precio y variación del día.
-                  Text(s!.nombre, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  Row(children: [
+                    LogoActivo(sym, tam: 44),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(s!.nombre, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
+                  ]),
+                  const SizedBox(height: 4),
                   Nota('${s.bolsa}${s.tipo.isEmpty ? '' : ' · ${s.tipo == 'EQUITY' ? 'Acción' : s.tipo == 'CRYPTOCURRENCY' ? 'Cripto' : s.tipo}'} · ${s.abierto ? 'mercado abierto' : 'mercado cerrado'} · Yahoo Finance'),
                   const SizedBox(height: 6),
                   Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -471,10 +571,17 @@ class _VhAnalisisState extends State<VhAnalisis> {
                   ])),
                   // Rendimientos.
                   const Titulo('Rendimiento'),
-                  Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final r in [('1 mes', i['r1m']), ('6 meses', i['r6m']), ('En el año', i['rytd']), ('1 año', i['r1a'])])
-                      _Pildora(r.$1, pct(r.$2), colorDe(r.$2)),
-                  ]),
+                  Rendimientos({
+                    '1 semana': _ret(_d, 7), '1 mes': i['r1m'], '3 meses': _ret(_d, 91), '6 meses': i['r6m'],
+                    'En el año': i['rytd'], '1 año': i['r1a'], '5 años': _ret(_l, 1826),
+                  }),
+                  // Precio objetivo V.H. (valor esperado del DCF del método).
+                  if (_veDe(m, sym) != null) ...[
+                    const Titulo('Precio objetivo V.H.'),
+                    Panel(child: PrecioObjetivoVH(s.precio, _veDe(m, sym)!)),
+                  ],
+                  // Analistas y estadísticas (Finnhub, desde GitHub).
+                  ..._fundamentos(sym, s),
                   // Indicadores técnicos.
                   const Titulo('Indicadores'),
                   Grilla([
@@ -520,7 +627,7 @@ class _VhAnalisisState extends State<VhAnalisis> {
                   // Registrar una compra de este activo.
                   // Asistente IA sobre este activo.
                   if (m != null) Padding(padding: const EdgeInsets.only(top: 14), child: Wrap(spacing: 8, runSpacing: 8, children: [
-                    FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE3B341), foregroundColor: Colors.black),
+                    FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2F81F7), foregroundColor: Colors.white),
                         onPressed: () => abrirAsistente(context, m, ticker: sym, texto: 'Analiza $sym con el método V.H. Capital', enviar: true),
                         icon: const Icon(Icons.auto_awesome, size: 18), label: const Text('Analizar con IA')),
                     OutlinedButton.icon(onPressed: () => abrirAsistente(context, m, ticker: sym, texto: 'Compara $sym con '),
@@ -531,6 +638,15 @@ class _VhAnalisisState extends State<VhAnalisis> {
                     if (pos.isNotEmpty) OutlinedButton.icon(onPressed: () => dialogoOperacion(context, m, false, tk0: sym, precio: s.precio), icon: const Icon(Icons.remove, size: 18), label: const Text('Registrar venta')),
                   ])),
                   const SizedBox(height: 12),
+                  // Dividendos.
+                  if ((_l?.div ?? []).isNotEmpty) ...[
+                    const Titulo('Dividendos'),
+                    Panel(child: _dividendos(_l!, s.precio)),
+                  ],
+                  // Noticias.
+                  const Titulo('Noticias'),
+                  ListaNoticias([sym], max: 6),
+                  const SizedBox(height: 8),
                   Nota('Fuente: Yahoo Finance (velas diarias de 2 años para los indicadores). RSI de Wilder; medias simples. Precio y variación ${s.abierto ? 'en vivo' : 'del último cierre'}.'),
                 ]))),
     );
@@ -546,17 +662,6 @@ class _Ley extends StatelessWidget {
         Container(width: 14, height: 3, color: c), const SizedBox(width: 5), Text(t, style: const TextStyle(fontSize: 12, color: AppColors.mut))]);
 }
 
-// Píldora de rendimiento.
-class _Pildora extends StatelessWidget {
-  final String t, v; final Color c;
-  const _Pildora(this.t, this.v, this.c);
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(color: AppColors.panel, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
-        child: Column(children: [Text(t, style: const TextStyle(fontSize: 11.5, color: AppColors.mut)), Text(v, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: c))]),
-      );
-}
 
 // Tarjeta de indicador: título, valor grande, lectura en palabras y, opcional, una barra.
 class _Indicador extends StatelessWidget {

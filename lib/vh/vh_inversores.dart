@@ -1,115 +1,127 @@
-// Buscador de inversores y vista pública de una cartera (solo porcentajes, sin montos ni cantidades).
-// Material Design.
+// Inversores V.H. Capital: perfiles públicos (foto, nombre, bio) y su cartera en porcentajes (sin montos ni cantidades).
 import 'package:flutter/material.dart';
-// Supabase (funciones vh_buscar y vh_cartera_publica).
 import 'package:supabase_flutter/supabase_flutter.dart';
 // Paleta común.
 import '../theme.dart';
-// Modelo (técnico en vivo de Yahoo) y utilidades.
+// Módulo V.H. Capital.
 import 'vh_model.dart';
+import 'vh_perfil.dart';
 import 'vh_util.dart';
+import 'vh_visual.dart';
 
-/// Pantalla: tu usuario, mostrar u ocultar tu cartera y buscar a otros inversores.
+/// Pantalla: tu tarjeta de perfil y los perfiles de otros inversores.
 class VhInversores extends StatefulWidget {
-  // Modelo compartido (usuario y visibilidad propios).
   final VhModelo m;
-  // Constructor.
   const VhInversores(this.m, {super.key});
   @override
   State<VhInversores> createState() => _VhInversoresState();
 }
 
 class _VhInversoresState extends State<VhInversores> {
-  // Resultados de la búsqueda y estado.
-  List<String> _res = [];
+  List<Map<String, dynamic>> _res = [];
   bool _buscando = false;
   String _q = '';
 
-  // Busca usuarios que muestran su cartera.
   Future<void> _buscar(String q) async {
     setState(() { _q = q; _buscando = true; });
     try {
       final r = await Supabase.instance.client.rpc('vh_buscar', params: {'p_texto': q.trim()}) as List;
-      if (mounted && q == _q) setState(() => _res = r.map((e) => '${(e as Map)['usuario']}').toList());
+      if (mounted && q == _q) setState(() => _res = r.map((e) => Map<String, dynamic>.from(e as Map)).toList());
     } catch (_) {
       if (mounted) setState(() => _res = []);
     }
     if (mounted) setState(() => _buscando = false);
   }
 
-  // Cambiar el usuario propio.
-  Future<void> _cambiarUsuario() async {
-    final t = TextEditingController(text: widget.m.usuario ?? '');
-    String? err;
-    await showDialog(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
-      title: const Text('Tu usuario'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: t, decoration: const InputDecoration(prefixText: '@', helperText: 'Letras, números, punto o guion bajo')),
-        if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: AppColors.down))),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
-        FilledButton(onPressed: () async {
-          final e = await widget.m.cambiarUsuario(t.text);
-          if (e != null) { set(() => err = e); return; }
-          if (c.mounted) Navigator.pop(c);
-        }, child: const Text('Guardar')),
-      ],
-    )));
-    if (mounted) setState(() {});
-  }
-
   @override
   void initState() { super.initState(); _buscar(''); }
+
+  static String _anios(Object? desde) {
+    final d = DateTime.tryParse('${desde ?? ''}');
+    if (d == null) return '';
+    final a = (DateTime.now().difference(d).inDays / 365.25);
+    return a < 1 ? 'invirtiendo hace menos de 1 año' : '${nf(a, 1)} años invirtiendo';
+  }
 
   @override
   Widget build(BuildContext context) {
     final m = widget.m;
     return Scaffold(
       appBar: AppBar(title: const Text('Inversores')),
-      body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: ListView(padding: const EdgeInsets.all(14), children: [
-        // Tu perfil público.
-        Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text('@${m.usuario ?? '—'}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
-            TextButton(onPressed: _cambiarUsuario, child: const Text('Cambiar')),
+      body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: ListenableBuilder(listenable: m, builder: (c, _) => ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 30), children: [
+        // Tu tarjeta.
+        Container(
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18),
+              gradient: const LinearGradient(colors: [Color(0xFF13233D), Color(0xFF10151F)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+              border: Border.all(color: const Color(0xFF1E2736))),
+          child: Row(children: [
+            AvatarUsuario(url: m.avatarUrl, nombre: m.nombre ?? m.usuario, tam: 64),
+            const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(m.nombre ?? '@${m.usuario ?? ''}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              Text('@${m.usuario ?? '—'} · ${m.pos.length} inversiones', style: const TextStyle(color: Color(0xFF6FB3FF), fontSize: 13)),
+              const SizedBox(height: 4),
+              Text(m.carteraPublica ? 'Tu cartera es visible en porcentajes' : 'Tu cartera es privada',
+                  style: TextStyle(fontSize: 12, color: m.carteraPublica ? AppColors.up : AppColors.mut)),
+            ])),
+            FilledButton.tonal(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VhPerfil(m))), child: const Text('Editar perfil')),
           ]),
-          SwitchListTile(contentPadding: EdgeInsets.zero, value: m.carteraPublica,
-              onChanged: (v) async { await m.cambiarPublica(v); if (mounted) setState(() {}); },
-              title: const Text('Mostrar mi cartera en el buscador', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('Solo en porcentajes: peso y rentabilidad de cada acción. Nunca montos ni cantidades.', style: TextStyle(fontSize: 12, color: AppColors.mut))),
-        ])),
-        const Titulo('Buscar inversores'),
-        TextField(decoration: const InputDecoration(hintText: 'Escribe un usuario', prefixIcon: Icon(Icons.search)), onChanged: _buscar),
+        ),
+        const Titulo('Perfiles'),
+        const Nota('Descubre a otros inversores V.H. Capital. Solo ves porcentajes: pesos, rentabilidad y rendimiento.'),
+        const SizedBox(height: 8),
+        TextField(decoration: const InputDecoration(hintText: 'Buscar por nombre o usuario', prefixIcon: Icon(Icons.search)), onChanged: _buscar),
         const SizedBox(height: 8),
         if (_buscando) const LinearProgressIndicator(minHeight: 2),
-        if (!_buscando && _res.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Nota('Nadie con ese usuario muestra su cartera.')),
-        ..._res.map((u) => Panel(child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.person_outline),
-            title: Text('@$u', style: const TextStyle(fontWeight: FontWeight.w700)), trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VhCarteraPublica(u)))))),
-      ]))),
+        if (!_buscando && _res.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Nota('Nadie con ese nombre muestra su cartera todavía.')),
+        LayoutBuilder(builder: (c, k) {
+          final cols = k.maxWidth >= 640 ? 2 : 1;
+          final w = (k.maxWidth - (cols - 1) * 10) / cols;
+          return Wrap(spacing: 10, children: [
+            for (final u in _res) SizedBox(width: w, child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VhCarteraPublica('${u['usuario']}'))),
+              child: Panel(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                AvatarUsuario(url: u['avatar_url'] as String?, nombre: (u['nombre'] ?? u['usuario']) as String?, tam: 50),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${u['nombre'] ?? '@${u['usuario']}'}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                  Text('@${u['usuario']}', style: const TextStyle(color: Color(0xFF6FB3FF), fontSize: 12.5)),
+                  if ((u['bio'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4),
+                      child: Text('${u['bio']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: AppColors.mut))),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 6, runSpacing: 4, children: [
+                    if (_anios(u['desde']).isNotEmpty) Etiqueta(_anios(u['desde'])),
+                    Etiqueta('${u['posiciones'] ?? 0} posiciones', tono: Tono.pos),
+                  ]),
+                ])),
+                const Icon(Icons.chevron_right, color: AppColors.mut),
+              ])),
+            )),
+          ]);
+        }),
+      ])))),
     );
   }
 }
 
 /// Cartera de otro inversor en porcentajes (precios en vivo de Yahoo).
 class VhCarteraPublica extends StatefulWidget {
-  // Usuario a mostrar.
   final String usuario;
-  // Constructor.
   const VhCarteraPublica(this.usuario, {super.key});
   @override
   State<VhCarteraPublica> createState() => _VhCarteraPublicaState();
 }
 
 class _VhCarteraPublicaState extends State<VhCarteraPublica> {
-  // Filas calculadas: ticker, peso, rentabilidad, cambio del día, RSI y color.
   List<Map<String, dynamic>> _filas = [];
+  Map<String, dynamic> _perfil = {};
   double? _total, _hoy;
   String? _error;
   bool _cargando = true;
   DateTime? _hora;
-  static const _pal = [Color(0xFF6FB3FF), Color(0xFFE3B341), Color(0xFF3FB950), Color(0xFFC724B1), Color(0xFF00BCD4), Color(0xFFF85149), Color(0xFFA67C52), Color(0xFF8ED1FC)];
 
   @override
   void initState() { super.initState(); _cargar(); }
@@ -120,21 +132,21 @@ class _VhCarteraPublicaState extends State<VhCarteraPublica> {
     try {
       final r = await Supabase.instance.client.rpc('vh_cartera_publica', params: {'p_usuario': widget.usuario});
       if (r == null) { setState(() { _error = 'Este inversor ya no muestra su cartera.'; _cargando = false; }); return; }
-      final pos = ((r as Map)['posiciones'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      // Técnico en vivo de cada acción (en paralelo).
+      _perfil = Map<String, dynamic>.from(r as Map);
+      final pos = (r['posiciones'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
       final tec = await Future.wait(pos.map((p) => VhModelo.tecnico('${p['tk']}')));
       final filas = <Map<String, dynamic>>[];
       var suma = 0.0;
       for (var i = 0; i < pos.length; i++) {
         final q = toD(pos[i]['q']) ?? 0, costo = toD(pos[i]['costo']) ?? 0, t = tec[i];
         final px = toD(t?['px']) ?? costo;
-        // Valor relativo (sin montos): proporción × precio.
         final v = q * px; suma += v;
-        filas.add({'tk': pos[i]['tk'], 'v': v, 'ret': costo == 0 ? null : px / costo - 1, 'ch': toD(t?['ch']), 'rsi': toD(t?['rsi']), 'c': _pal[i % _pal.length]});
+        filas.add({'tk': pos[i]['tk'], 'v': v, 'ret': costo == 0 ? null : px / costo - 1, 'ch': toD(t?['ch']), 'rsi': toD(t?['rsi'])});
       }
-      // Pesos y totales: la suma de proporción × costo es 1, así que la suma de hoy − 1 es la rentabilidad total.
       for (final f in filas) { f['w'] = suma == 0 ? 0.0 : (f['v'] as double) / suma; }
       filas.sort((a, b) => (b['w'] as double).compareTo(a['w'] as double));
+      Colores.asignar(filas.map((f) => '${f['tk']}'));
+      Fund.cargar(filas.map((f) => '${f['tk']}'));
       setState(() {
         _filas = filas; _total = suma - 1;
         _hoy = filas.fold<double>(0, (a, f) => a + (f['w'] as double) * ((f['ch'] as double?) ?? 0));
@@ -150,31 +162,55 @@ class _VhCarteraPublicaState extends State<VhCarteraPublica> {
         appBar: AppBar(title: Text('@${widget.usuario}'), actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _cargar)]),
         body: _cargando
             ? const Center(child: CircularProgressIndicator())
-            : Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: ListView(padding: const EdgeInsets.all(14), children: [
+            : Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 30), children: [
                 if (_error != null) Aviso(_error!, color: AppColors.down),
                 if (_error == null) ...[
-                  Nota('Solo porcentajes · precios en vivo de Yahoo ${_hora == null ? '' : '${_hora!.hour.toString().padLeft(2, '0')}:${_hora!.minute.toString().padLeft(2, '0')}'} · ${_filas.length} posiciones'),
-                  const SizedBox(height: 8),
+                  // Perfil.
+                  Panel(child: Row(children: [
+                    AvatarUsuario(url: _perfil['avatar_url'] as String?, nombre: (_perfil['nombre'] ?? widget.usuario) as String?, tam: 62),
+                    const SizedBox(width: 14),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${_perfil['nombre'] ?? '@${widget.usuario}'}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                      Text('@${widget.usuario} · ${_filas.length} posiciones', style: const TextStyle(color: Color(0xFF6FB3FF), fontSize: 13)),
+                      if ((_perfil['bio'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${_perfil['bio']}', style: const TextStyle(fontSize: 13, color: AppColors.mut))),
+                    ])),
+                  ])),
                   Grilla([
-                    Panel(child: Dato('Rentabilidad total sobre el costo', pct(_total), color: colorDe(_total))),
-                    Panel(child: Dato('Rendimiento de hoy', pct(_hoy, 2), color: colorDe(_hoy))),
+                    Panel(child: Dato('Rentabilidad sobre el costo', pct(_total), color: colorDe(_total))),
+                    Panel(child: Dato('Hoy', pct(_hoy, 2), color: colorDe(_hoy))),
                   ]),
-                  const Titulo('Posiciones'),
-                  Panel(child: Wrap(spacing: 18, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                    Dona(_filas.map((f) => f['w'] as double).toList(), _filas.map((f) => f['c'] as Color).toList(), tam: 140),
-                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: _filas.map((f) => Padding(padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 10, height: 10, color: f['c'] as Color), const SizedBox(width: 6),
+                  const Titulo('Asignación'),
+                  Panel(child: Wrap(spacing: 22, runSpacing: 14, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    Dona(_filas.map((f) => f['w'] as double).toList(), _filas.map((f) => Colores.de('${f['tk']}')).toList(), tam: 150),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: _filas.map((f) => Padding(padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Container(width: 10, height: 10, decoration: BoxDecoration(color: Colores.de('${f['tk']}'), shape: BoxShape.circle)),
+                          const SizedBox(width: 6), LogoActivo('${f['tk']}', tam: 20), const SizedBox(width: 6),
                           Text('${f['tk']} ${nf((f['w'] as double) * 100, 1)}%', style: const TextStyle(fontSize: 13))]))).toList()),
                   ])),
-                  ..._filas.map((f) => Panel(child: Row(children: [
-                        SizedBox(width: 70, child: Text('${f['tk']}', style: TextStyle(color: f['c'] as Color, fontWeight: FontWeight.w800, fontSize: 16))),
-                        Expanded(child: Grilla([
-                          Dato('Peso', '${nf((f['w'] as double) * 100, 1)}%'),
-                          Dato('Rentabilidad', pct(f['ret'] as double?), color: colorDe(f['ret'] as double?)),
-                          Dato('Hoy', pct(f['ch'] as double?, 2), color: colorDe(f['ch'] as double?)),
-                          Dato('RSI 14', nf(f['rsi'] as double?, 1)),
-                        ])),
-                      ]))),
+                  const Titulo('Posiciones'),
+                  Panel(child: Column(children: [
+                    for (final f in _filas) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(children: [
+                      Row(children: [
+                        LogoActivo('${f['tk']}', tam: 34),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text('${f['tk']}', style: TextStyle(color: Colores.de('${f['tk']}'), fontWeight: FontWeight.w800, fontSize: 15))),
+                        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          Text(pct(f['ret'] as double?), style: TextStyle(fontWeight: FontWeight.w800, color: colorDe(f['ret'] as double?))),
+                          Text('${pct(f['ch'] as double?, 2)} hoy · RSI ${nf(f['rsi'] as double?, 1)}', style: TextStyle(fontSize: 11.5, color: colorDe(f['ch'] as double?))),
+                        ]),
+                      ]),
+                      const SizedBox(height: 6),
+                      Row(children: [
+                        const SizedBox(width: 44),
+                        Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: f['w'] as double, minHeight: 6,
+                            backgroundColor: AppColors.head, color: Colores.de('${f['tk']}')))),
+                        const SizedBox(width: 8),
+                        Text('${nf((f['w'] as double) * 100, 1)}%', style: const TextStyle(fontSize: 12, color: AppColors.mut)),
+                      ]),
+                    ])),
+                  ])),
+                  Nota('Solo porcentajes · precios de Yahoo ${_hora == null ? '' : '${_hora!.hour.toString().padLeft(2, '0')}:${_hora!.minute.toString().padLeft(2, '0')}'}'),
                 ],
               ]))),
       );

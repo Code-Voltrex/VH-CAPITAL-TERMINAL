@@ -141,12 +141,12 @@ class Panel extends StatelessWidget {
         // Separación vertical entre tarjetas.
         margin: const EdgeInsets.symmetric(vertical: 6),
         // Relleno interior.
-        padding: const EdgeInsets.all(12),
-        // Fondo de panel, borde y esquinas.
+        padding: const EdgeInsets.all(14),
+        // Fondo de panel, borde suave y esquinas amplias (estilo bróker).
         decoration: BoxDecoration(
-            color: AppColors.panel,
-            border: Border.all(color: AppColors.line),
-            borderRadius: BorderRadius.circular(10)),
+            color: const Color(0xFF10151F),
+            border: Border.all(color: const Color(0xFF1E2736)),
+            borderRadius: BorderRadius.circular(16)),
         // Contenido.
         child: child,
       );
@@ -187,10 +187,10 @@ class Titulo extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         // Espacio superior e inferior.
-        padding: const EdgeInsets.only(top: 16, bottom: 6),
+        padding: const EdgeInsets.only(top: 20, bottom: 6, left: 2),
         // Texto grande en negrita.
         child: Text(texto,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
       );
 }
 

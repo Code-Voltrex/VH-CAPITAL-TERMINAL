@@ -176,14 +176,14 @@ class _VhAsistenteState extends State<VhAsistente> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Row(children: [Icon(Icons.auto_awesome, color: Color(0xFFE3B341)), SizedBox(width: 8), Text('Motor V.H.')]),
+        title: const Row(children: [Icon(Icons.auto_awesome, color: Color(0xFF58A6FF)), SizedBox(width: 8), Text('Motor V.H.')]),
         actions: [IconButton(tooltip: 'Ajustes', icon: const Icon(Icons.settings_outlined), onPressed: _ajustes)],
       ),
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 860), child: Column(children: [
         Expanded(child: _chat.isEmpty
             ? ListView(padding: const EdgeInsets.all(18), children: [
                 const SizedBox(height: 10),
-                const Icon(Icons.auto_awesome, size: 42, color: Color(0xFFE3B341)),
+                const Icon(Icons.auto_awesome, size: 42, color: Color(0xFF58A6FF)),
                 const SizedBox(height: 10),
                 const Text('Pregúntame lo que quieras', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
@@ -298,7 +298,7 @@ class Markdown extends StatelessWidget {
         final marca = v != null ? '•' : '${nmr!.group(2)}.';
         final cuerpo = v != null ? v.group(2)! : nmr!.group(3)!;
         hijos.add(Padding(padding: EdgeInsets.only(left: sangria, top: 2, bottom: 2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 20, child: Text(marca, style: base.copyWith(color: const Color(0xFFE3B341), fontWeight: FontWeight.w800))),
+          SizedBox(width: 20, child: Text(marca, style: base.copyWith(color: const Color(0xFF3FB950), fontWeight: FontWeight.w800))),
           Expanded(child: Text.rich(TextSpan(children: _linea(cuerpo, base)))),
         ])));
       } else {

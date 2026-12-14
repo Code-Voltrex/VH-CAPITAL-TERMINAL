@@ -1131,6 +1131,128 @@ grant execute on function public.motor_senal(text, numeric, text, text, jsonb), 
   public.motor_memoria(text, int), public.motor_valorar(uuid, boolean), public.ia_trending(int) to authenticated;
 revoke all on function public._motor_token_ok(text) from public;
 
+-- ════════ PERFIL, INVERSORES, FUNDAMENTOS Y TOP 10 DEL MERCADO ════════
+-- Perfil personalizable (lo editable por el usuario; rol y correo no).
+alter table public.profiles add column if not exists bio text;
+alter table public.profiles add column if not exists desde date;
+alter table public.profiles add column if not exists ocultar_montos boolean not null default false;
+alter table public.profiles add column if not exists aporte_clp numeric;
+alter table public.profiles add column if not exists actualizado timestamptz;
+
+-- Fotos de perfil: carpeta pública «avatars»; cada usuario solo escribe en su propia subcarpeta (su id).
+insert into storage.buckets (id, name, public) values ('avatars', 'avatars', true)
+  on conflict (id) do update set public = true;
+drop policy if exists avatars_leer on storage.objects;
+create policy avatars_leer on storage.objects for select using (bucket_id = 'avatars');
+drop policy if exists avatars_subir on storage.objects;
+create policy avatars_subir on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists avatars_cambiar on storage.objects;
+create policy avatars_cambiar on storage.objects for update to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists avatars_borrar on storage.objects;
+create policy avatars_borrar on storage.objects for delete to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Buscador de inversores con perfil público (foto, nombre, bio, desde cuándo invierte).
+drop function if exists public.vh_buscar(text);
+create or replace function public.vh_buscar(p_texto text)
+returns table (usuario text, nombre text, avatar_url text, bio text, desde date, posiciones int)
+language sql stable security definer set search_path = public as $$
+  select p.usuario, p.nombre, p.avatar_url, p.bio, p.desde,
+    (case when p.rol = 'admin' then (select jsonb_array_length(coalesce(s.data->'posiciones', '[]'::jsonb)) from public.vh_snapshot s where s.id = 1)
+          else (select count(*) from public.holdings h where h.user_id = p.id and h.cantidad > 0) end)::int
+  from public.profiles p
+  where auth.uid() is not null and p.cartera_publica and p.usuario is not null
+    and (btrim(coalesce(p_texto, '')) = '' or p.usuario ilike '%' || btrim(p_texto) || '%' or p.nombre ilike '%' || btrim(p_texto) || '%')
+  order by (p.rol = 'admin') desc, p.usuario limit 30;
+$$;
+revoke all on function public.vh_buscar(text) from public;
+grant execute on function public.vh_buscar(text) to authenticated;
+
+-- Cartera pública: además del %, el perfil (sin montos).
+create or replace function public.vh_cartera_publica(p_usuario text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare p record; pos jsonb; tot numeric;
+begin
+  if auth.uid() is null then raise exception 'inicia sesión'; end if;
+  select id, usuario, nombre, avatar_url, bio, desde, rol, cartera_publica into p from public.profiles where lower(usuario) = lower(btrim(p_usuario));
+  if p.id is null or not p.cartera_publica then return null; end if;
+  if p.rol = 'admin' then
+    select jsonb_agg(jsonb_build_object('tk', x->>'tk', 'acc', (x->>'acc')::numeric, 'costo', (x->>'costo')::numeric))
+      into pos from public.vh_snapshot s, jsonb_array_elements(s.data->'posiciones') x where s.id = 1;
+  else
+    select jsonb_agg(jsonb_build_object('tk', h.ticker, 'acc', h.cantidad, 'costo', h.precio_compra))
+      into pos from public.holdings h where h.user_id = p.id and h.cantidad > 0;
+  end if;
+  select sum((x->>'acc')::numeric * (x->>'costo')::numeric) into tot from jsonb_array_elements(coalesce(pos, '[]'::jsonb)) x;
+  return jsonb_build_object('usuario', p.usuario, 'nombre', p.nombre, 'avatar_url', p.avatar_url, 'bio', p.bio, 'desde', p.desde,
+    'posiciones', coalesce((select jsonb_agg(jsonb_build_object('tk', x->>'tk', 'costo', (x->>'costo')::numeric,
+        'q', case when coalesce(tot, 0) = 0 then 0 else (x->>'acc')::numeric / tot end))
+      from jsonb_array_elements(coalesce(pos, '[]'::jsonb)) x), '[]'::jsonb));
+end; $$;
+revoke all on function public.vh_cartera_publica(text) from public;
+grant execute on function public.vh_cartera_publica(text) to authenticated;
+
+-- Fundamentos por activo (Finnhub, desde GitHub): perfil (logo, país, industria, capitalización), métricas,
+-- recomendación de analistas y próximos resultados. Lectura para usuarios con sesión.
+create table if not exists public.vh_fundamentos (
+  ticker text primary key,
+  perfil jsonb, metricas jsonb, analistas jsonb, resultados jsonb,
+  actualizado timestamptz not null default now()
+);
+alter table public.vh_fundamentos enable row level security;
+drop policy if exists vh_fund_leer on public.vh_fundamentos;
+create policy vh_fund_leer on public.vh_fundamentos for select to authenticated using (true);
+grant select on public.vh_fundamentos to authenticated;
+
+create or replace function public.vh_fund_subir(p_token text, p_filas jsonb)
+returns int language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public._motor_token_ok(p_token) then raise exception 'token inválido'; end if;
+  insert into public.vh_fundamentos (ticker, perfil, metricas, analistas, resultados, actualizado)
+  select upper(x->>'ticker'), x->'perfil', x->'metricas', x->'analistas', x->'resultados', now() from jsonb_array_elements(p_filas) x
+  on conflict (ticker) do update set
+    perfil = coalesce(excluded.perfil, vh_fundamentos.perfil), metricas = coalesce(excluded.metricas, vh_fundamentos.metricas),
+    analistas = coalesce(excluded.analistas, vh_fundamentos.analistas),
+    resultados = case when excluded.resultados is null then vh_fundamentos.resultados else excluded.resultados end, actualizado = now();
+  get diagnostics n = row_count;
+  return n;
+end; $$;
+
+-- Para GitHub: activos que sigue alguien (cartera, ☆ y operaciones de la app), sin decir quién; y lo ya guardado.
+create or replace function public.vh_tickers_seguidos(p_token text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public._motor_token_ok(p_token) then raise exception 'token inválido'; end if;
+  return jsonb_build_object(
+    'seguidos', coalesce((select jsonb_agg(distinct t) from (
+        select upper(ticker) t from public.holdings where cantidad > 0
+        union select upper(ticker) from public.watchlist
+        union select upper(ticker) from public.vh_ops_app where not registrada
+        union select upper(x->>'tk') from public.vh_snapshot s, jsonb_array_elements(s.data->'posiciones') x where s.id = 1) z where t is not null), '[]'::jsonb),
+    'guardados', coalesce((select jsonb_object_agg(ticker, jsonb_build_object('perfil', perfil is not null, 'metricas', metricas is not null, 'fecha', actualizado)) from public.vh_fundamentos), '{}'::jsonb));
+end; $$;
+
+-- Mayores subidas y bajadas del mercado de EE.UU. a 1 semana y 1 mes (las de hoy salen en vivo en la app).
+create table if not exists public.vh_movers (id int primary key, data jsonb, actualizado timestamptz default now());
+alter table public.vh_movers enable row level security;
+drop policy if exists vh_movers_leer on public.vh_movers;
+create policy vh_movers_leer on public.vh_movers for select to authenticated using (true);
+grant select on public.vh_movers to authenticated;
+create or replace function public.vh_movers_subir(p_token text, p_data jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public._motor_token_ok(p_token) then raise exception 'token inválido'; end if;
+  insert into public.vh_movers (id, data, actualizado) values (1, p_data, now())
+    on conflict (id) do update set data = excluded.data, actualizado = now();
+end; $$;
+revoke all on function public.vh_fund_subir(text, jsonb) from public;
+revoke all on function public.vh_tickers_seguidos(text) from public;
+revoke all on function public.vh_movers_subir(text, jsonb) from public;
+grant execute on function public.vh_fund_subir(text, jsonb), public.vh_tickers_seguidos(text), public.vh_movers_subir(text, jsonb) to anon, authenticated;
+
 -- Verificación final.
 select case when exists (select 1 from public.profiles where rol = 'admin')
             then 'listo: tu usuario es @' || (select usuario from public.profiles where rol = 'admin' limit 1)

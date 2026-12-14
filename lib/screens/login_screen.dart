@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../theme.dart';
 // Servicio de autenticación (Supabase).
 import '../services/supabase_service.dart';
+// Recordar «mantener sesión abierta».
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Ventana de login/registro. ES EL ÚNICO lugar con autocompletado de
 /// contraseña (AutofillHints). Ningún otro campo declara autofill, por lo que
@@ -34,6 +36,8 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _msg;
   // ¿El mensaje es de error (rojo) o de éxito (verde)?
   bool _err = false;
+  // ¿Mantener la sesión abierta al cerrar la app?
+  bool _mantener = false;
 
   // Ejecuta login o registro según el modo actual.
   Future<void> _submit() async {
@@ -56,6 +60,8 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         // Llama al login de Supabase.
         await SupabaseService.signIn(_email.text.trim(), _pass.text);
+        // Recuerda si la sesión debe seguir abierta la próxima vez que se abra la app.
+        (await SharedPreferences.getInstance()).setString('vh_mantener', _mantener ? '1' : '0');
         // Cierra el contexto de autofill para que el gestor ofrezca guardar.
         TextInput.finishAutofillContext();
       }
@@ -220,6 +226,13 @@ class _LoginScreenState extends State<LoginScreen> {
                     // Barra de fuerza.
                     _strengthBar(st),
                   ],
+                  // Mantener la sesión abierta (si no, se cierra al cerrar la app).
+                  if (!_register) CheckboxListTile(
+                    contentPadding: EdgeInsets.zero, dense: true, controlAffinity: ListTileControlAffinity.leading,
+                    value: _mantener, onChanged: (v) => setState(() => _mantener = v ?? false),
+                    title: const Text('Mantener sesión abierta'),
+                    subtitle: const Text('Si no lo marcas, la sesión se cierra al cerrar la app.', style: TextStyle(fontSize: 12)),
+                  ),
                   // Separación.
                   const SizedBox(height: 16),
                   // Botón principal (Entrar / Crear cuenta).

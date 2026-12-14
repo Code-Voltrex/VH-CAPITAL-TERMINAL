@@ -29,6 +29,8 @@ dependencies:
   intl: ^0.19.0
   # Abre enlaces (Instagram, LinkedIn) en el navegador del sistema.
   url_launcher: ^6.3.0
+  # Elegir la foto de perfil (Android y Windows).
+  file_selector: ^1.0.3
   # Íconos estilo iOS (Cupertino), usados por Material en algunas plataformas.
   cupertino_icons: ^1.0.8
 

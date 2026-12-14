@@ -14,6 +14,11 @@ import 'vh_inversores.dart';
 import 'vh_mercado.dart';
 // Asistente IA.
 import 'vh_asistente.dart';
+// Perfil, colores y avatar.
+import 'vh_perfil.dart';
+import 'vh_visual.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Barra de navegación con 7 destinos: 6 de VH Capital y la Terminal.
 class VhShell extends StatefulWidget {
@@ -97,11 +102,45 @@ class _VhShellState extends State<VhShell> {
     return Scaffold(
       // La Terminal trae su propia barra superior.
       appBar: AppBar(toolbarHeight: 62, title: titulo, actions: [
-        // Buscar inversores y tu perfil público.
+        // Mostrar u ocultar montos.
+        ListenableBuilder(listenable: _m, builder: (c, _) => IconButton(tooltip: _m.ocultar ? 'Mostrar montos' : 'Ocultar montos',
+            icon: Icon(_m.ocultar ? Icons.visibility_off_outlined : Icons.visibility_outlined), onPressed: _m.alternarOcultar)),
+        // Inversores (perfiles públicos).
         if (widget.conTerminal) IconButton(tooltip: 'Inversores', icon: const Icon(Icons.groups_outlined),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VhInversores(_m)))),
         // Recargar desde Supabase.
         IconButton(tooltip: 'Recargar datos', icon: const Icon(Icons.refresh), onPressed: () => _m.cargar().then((_) => _m.enVivo(forzarCandidatas: true))),
+        // Perfil: foto y menú.
+        ListenableBuilder(listenable: _m, builder: (c, _) => PopupMenuButton<int>(
+          tooltip: 'Mi cuenta',
+          offset: const Offset(0, 52),
+          color: AppColors.panel,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppColors.line)),
+          onSelected: (v) async {
+            if (v == 1) Navigator.push(context, MaterialPageRoute(builder: (_) => VhPerfil(_m)));
+            if (v == 2) Navigator.push(context, MaterialPageRoute(builder: (_) => VhInversores(_m)));
+            if (v == 3) {
+              await (await SharedPreferences.getInstance()).setString('vh_mantener', '0');
+              await Supabase.instance.client.auth.signOut();
+            }
+          },
+          itemBuilder: (c) => [
+            PopupMenuItem(enabled: false, child: Row(children: [
+              AvatarUsuario(url: _m.avatarUrl, nombre: _m.nombre ?? _m.usuario ?? _m.email, tam: 38),
+              const SizedBox(width: 10),
+              Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_m.nombre ?? '@${_m.usuario ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.txt)),
+                Text(_m.email ?? '', style: const TextStyle(fontSize: 12, color: AppColors.mut)),
+              ])),
+            ])),
+            const PopupMenuDivider(),
+            const PopupMenuItem(value: 1, child: ListTile(dense: true, leading: Icon(Icons.person_outline), title: Text('Mi perfil y preferencias'))),
+            const PopupMenuItem(value: 2, child: ListTile(dense: true, leading: Icon(Icons.groups_outlined), title: Text('Inversores'))),
+            const PopupMenuDivider(),
+            const PopupMenuItem(value: 3, child: ListTile(dense: true, leading: Icon(Icons.logout, color: AppColors.down), title: Text('Cerrar sesión', style: TextStyle(color: AppColors.down)))),
+          ],
+          child: Padding(padding: const EdgeInsets.only(right: 12, left: 4), child: AvatarUsuario(url: _m.avatarUrl, nombre: _m.nombre ?? _m.usuario ?? _m.email, tam: 34)),
+        )),
       ]),
       // Cuerpo con riel lateral en pantallas anchas.
       body: ancho
@@ -118,14 +157,8 @@ class _VhShellState extends State<VhShell> {
             ])
           : SafeArea(child: _cuerpo()),
       // Asistente IA, disponible desde todas las pestañas.
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'ia',
-        backgroundColor: const Color(0xFFE3B341),
-        foregroundColor: Colors.black,
-        onPressed: () => abrirAsistente(context, _m),
-        icon: const Icon(Icons.auto_awesome),
-        label: const Text('IA', style: TextStyle(fontWeight: FontWeight.w800)),
-      ),
+      // Botón del Motor V.H. con los colores de la app (azul y verde).
+      floatingActionButton: BotonIA(onTap: () => abrirAsistente(context, _m)),
       // Barra inferior en el celular.
       bottomNavigationBar: ancho
           ? null

@@ -450,7 +450,7 @@ class Motor {
     final dia = tot == 0 ? null : m.pos.fold<double>(0, (a, p) => a + p.valor * (p.ch ?? 0)) / tot;
     final sp = toD(((m.d?['macro'] as Map?)?['S&P 500'] as Map?)?['ch']);
     final b = StringBuffer('## Tu cartera hoy\n');
-    b.writeln('- Valor en acciones **${usd(tot, 0)}** · ganancia ${pct(costo == 0 ? null : tot / costo - 1)} (${usd(tot - costo, 0)})${m.admin ? ' · efectivo declarado ${usd(m.efectivo, 0)}' : ''}');
+    b.writeln('- Valor en acciones **${m.din(tot)}** · ganancia ${pct(costo == 0 ? null : tot / costo - 1)} (${m.din(tot - costo)})${m.admin ? ' · efectivo declarado ${m.din(m.efectivo)}' : ''}');
     b.writeln('- Hoy: cartera ${pct(dia, 2)} vs S&P 500 ${pct(sp, 2)} · ${m.pos.length} de ${toD(m.d?['max_pos'])?.toInt() ?? 10} posiciones');
     b.writeln('\n## Posición por posición');
     final ps = [...m.pos]..sort((a, b) => b.valor.compareTo(a.valor));
@@ -484,7 +484,7 @@ class Motor {
 
   // ── Aporte del mes ──
   static Future<Respuesta> _aporte(VhModelo m) async {
-    final clp = double.tryParse(m.local('vh_clp')?.replaceAll('.', '') ?? '') ?? toD(m.d?['aporte_clp']) ?? 400000;
+    final clp = double.tryParse(m.local('vh_clp')?.replaceAll('.', '') ?? '') ?? m.aporteClp ?? toD(m.d?['aporte_clp']) ?? 400000;
     final dol = toD(((m.d?['macro'] as Map?)?['USD/CLP'] as Map?)?['px']) ?? toD(m.d?['dolar']) ?? 1000;
     final inv = clp / dol / (1 + (toD(m.d?['comision']) ?? 0.0049));
     final b = StringBuffer('## Tu aporte de este mes\n');

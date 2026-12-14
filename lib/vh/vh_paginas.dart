@@ -15,6 +15,8 @@ import 'vh_util.dart';
 // Gráfico interactivo y análisis de cada activo.
 import 'vh_grafico.dart';
 import 'vh_mercado.dart';
+// Piezas visuales (logos, colores, mapa, eventos, noticias).
+import 'vh_visual.dart';
 
 // Abre un enlace en el navegador del sistema.
 Future<void> _abrir(String url) async {
@@ -128,7 +130,7 @@ class _VhInicioState extends State<VhInicio> {
     // Atajo al modelo.
     final m = widget.m;
     // Totales.
-    final valor = m.valor, costo = m.costo, pnl = valor - costo;
+    final valor = m.valor;
     // Peso del motor de IA.
     final ia = valor == 0 ? 0.0 : m.pos.where((p) => (p.s('factor') ?? '').startsWith('IA')).fold<double>(0, (a, p) => a + p.valor) / valor;
     // Veredicto de cartera.
@@ -165,16 +167,25 @@ class _VhInicioState extends State<VhInicio> {
     }
 
     return pagina(m, [
-      // ── Resumen ──
-      const Titulo('Resumen'),
+      // ── Cartera: valor, ganancia y gráfico valor vs invertido ──
+      if (m.pos.isNotEmpty) CabeceraCartera(m),
+      if (m.pos.isEmpty) const Aviso('Aún no tienes posiciones. Regístralas en la pestaña Cartera («Compra») y la app calculará todo sola.'),
       Grilla([
-        Panel(child: Dato('Acciones (valor de mercado)', usd(valor, 0))),
-        Panel(child: Dato('Ganancia no realizada', '${usd(pnl, 0)} (${pct(costo == 0 ? null : pnl / costo)})', color: colorDe(pnl))),
-        if (m.admin) Panel(child: Dato('Efectivo [E] · confírmalo con la Billetera', usd(m.efectivo, 0))),
+        Panel(child: Dato('Posiciones', '${m.pos.length} de ${toD(m.d?['max_pos'])?.toInt() ?? 10}')),
+        if (m.admin) Panel(child: Dato('Efectivo [E] · confírmalo con la Billetera', m.din(m.efectivo))),
         if (m.pos.any((p) => (p.s('factor') ?? '').isNotEmpty)) Panel(child: Dato('Motor de IA (referencia 70%)', '${nf(ia * 100, 0)}%', color: ia > .7 ? AppColors.warn : null)),
+        Panel(child: Dato('Mejor hoy', m.pos.isEmpty ? '—' : () { final x = [...m.pos]..sort((a, b) => (b.ch ?? 0).compareTo(a.ch ?? 0)); return '${x.first.tk} ${pct(x.first.ch, 2)}'; }())),
       ]),
-      if (m.pos.isEmpty) const Aviso('Aún no tienes posiciones. Regístralas en la pestaña Cartera («Registrar compra») y la app calculará todo sola.'),
-      Nota('${m.pos.length} de ${toD(m.d?['max_pos'])?.toInt() ?? 10} posiciones · ${m.d?['fuente_pos'] ?? ''}'),
+      // ── Mapa de posiciones ──
+      if (m.pos.isNotEmpty) const Titulo('Mapa de tu cartera'),
+      if (m.pos.isNotEmpty) Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        MapaPosiciones(m.pos, alTocar: (tk) => abrirAnalisis(context, m, tk)),
+        const SizedBox(height: 6),
+        const Nota('Tamaño = peso en tu cartera · color = cómo le va hoy (verde sube, rojo baja).'),
+      ])),
+      // ── Próximos eventos ──
+      if (m.pos.isNotEmpty) const Titulo('Próximos eventos'),
+      if (m.pos.isNotEmpty) EventosCartera(m.pos.map((p) => p.tk).toList()),
       // ── Veredicto (solo la cartera de Victor tiene análisis de cartera) ──
       if (n['ver'] != null) const Titulo('Veredicto de cartera'),
       if (n['ver'] != null) Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -191,6 +202,9 @@ class _VhInicioState extends State<VhInicio> {
       if (impares.isNotEmpty) Aviso('Par a medias en ${impares.join(', ')}: el próximo aporte va primero a cerrarlo.'),
       if (dias > 7) Aviso('El contexto de Fed y geopolítica tiene ${dias.toInt()} días (vence a los 7): se renueva con el próximo ranking o análisis.'),
       if (ult30.isNotEmpty && m.admin) Aviso('Disciplina de los últimos 30 días: ${ult30.length} compras y ventas, $inc30 fuera del método (${nf(inc30 / ult30.length * 100, 0)}%). Detalle en Historial.'),
+      // ── Noticias de tus posiciones ──
+      if (m.pos.isNotEmpty) const Titulo('Noticias de tus posiciones'),
+      if (m.pos.isNotEmpty) ListaNoticias(([...m.pos]..sort((a, b) => b.valor.compareTo(a.valor))).take(5).map((p) => p.tk).toList(), max: 6),
       // ── Mercado ──
       const Titulo('Mercado y macro'),
       Grilla([ind('S&P 500', 0), ind('Nasdaq Composite', 0), ind('VIX'), ind('DXY'), ind('Bono EE.UU. 10 años', 2, '%'), ind('USD/CLP', 1)]),
@@ -265,7 +279,9 @@ class VhCartera extends StatelessWidget {
       ])),
       const Padding(padding: EdgeInsets.only(top: 6), child: Nota('Precios y técnico en vivo (Yahoo, cada minuto). Valor esperado, gatillos y veredicto: del último análisis. Toca una posición para ver su análisis completo.')),
       if (m.pos.isEmpty) const Aviso('Todavía no hay posiciones. Toca «Registrar compra» con el ticker, las acciones y el precio que pagaste.'),
-      const Titulo('Posiciones'),
+      if (m.pos.isNotEmpty) const Titulo('Mis acciones'),
+      if (m.pos.isNotEmpty) TablaMisAcciones(m, abrir: (tk) => abrirAnalisis(context, m, tk)),
+      const Titulo('Posición por posición'),
       Nota('Costos y cantidades: ${m.d?['fuente_pos'] ?? ''}. Línea azul punteada = tu costo; toca o arrastra el gráfico para ver cada día.'),
       // Una tarjeta por posición.
       ...m.pos.map((p) {
@@ -277,10 +293,12 @@ class VhCartera extends StatelessWidget {
         final fs = ((p.m['spark_f'] as List?) ?? []).map((x) => DateTime.tryParse('$x')).whereType<DateTime>().toList();
         return InkWell(onTap: () => abrirAnalisis(context, m, p.tk), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text.rich(TextSpan(children: [
-              TextSpan(text: p.tk, style: TextStyle(color: p.color, fontWeight: FontWeight.w800, fontSize: 17)),
-              TextSpan(text: '  ${p.e} · ${p.s('sec') ?? ''}', style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
-            ]))),
+            LogoActivo(p.tk, tam: 38),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(p.tk, style: TextStyle(color: p.color, fontWeight: FontWeight.w800, fontSize: 17)),
+              Text('${p.e} · ${p.s('sec') ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
+            ])),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(usd(p.px), style: const TextStyle(fontWeight: FontWeight.w800)),
               Text('${pct(p.ch, 2)} hoy', style: TextStyle(color: colorDe(p.ch), fontSize: 12)),
@@ -292,8 +310,8 @@ class VhCartera extends StatelessWidget {
           const SizedBox(height: 8),
           Grilla([
             Dato('Acciones · costo', '${p.acc.toInt()} a ${usd(p.costo)}${p.acc % 2 != 0 ? ' · par a medias' : ''}'),
-            Dato('Valor · peso', '${usd(p.valor, 0)} · ${nf(m.valor == 0 ? 0 : p.valor / m.valor * 100, 1)}%'),
-            Dato('Ganancia', '${usd(p.pnl, 0)} (${pct(p.pnlPct)})', color: colorDe(p.pnl)),
+            Dato('Valor · peso', '${m.din(p.valor)} · ${nf(m.valor == 0 ? 0 : p.valor / m.valor * 100, 1)}%'),
+            Dato('Ganancia', '${m.din(p.pnl)} (${pct(p.pnlPct)})', color: colorDe(p.pnl)),
             Dato('Valor esperado DCF', '${usd(p.ve)} · ${p.s('ve_fecha') ?? 'sin DCF'}'),
             Dato('Descuento vs VE', pct(p.desc), color: colorDe(p.desc)),
             Dato('Venta 1 (×1,35) · 2 (×1,55)', '${usd(p.venta1, 0)} · ${usd(p.venta2, 0)}'),
@@ -311,13 +329,13 @@ class VhCartera extends StatelessWidget {
           ]),
         ])));
       }),
-      const Titulo('Pesos'),
+      const Titulo('Asignación'),
       Panel(child: Wrap(spacing: 18, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
         // Dona de pesos por posición.
         Dona(m.pos.map((p) => p.valor).toList(), m.pos.map((p) => p.color).toList(), tam: 120),
         // Leyenda.
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: m.pos.map((p) => Padding(padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 10, height: 10, color: p.color), const SizedBox(width: 6), Text('${p.tk} ${nf(v == 0 ? 0 : p.valor / v * 100, 1)}%', style: const TextStyle(fontSize: 13))]))).toList()),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 10, height: 10, decoration: BoxDecoration(color: p.color, shape: BoxShape.circle)), const SizedBox(width: 6), LogoActivo(p.tk, tam: 20), const SizedBox(width: 6), Text('${p.tk} ${nf(v == 0 ? 0 : p.valor / v * 100, 1)}%', style: const TextStyle(fontSize: 13))]))).toList()),
         // Barras por sector.
         SizedBox(width: 300, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Nota('Por sector (informativo, sin topes)'),
@@ -355,7 +373,7 @@ class _VhAporteState extends State<VhAporte> {
   void initState() {
     super.initState();
     final m = widget.m;
-    _clp = TextEditingController(text: m.local('vh_clp') ?? '${toD(m.d?['aporte_clp'])?.toInt() ?? 400000}');
+    _clp = TextEditingController(text: m.local('vh_clp') ?? m.aporteClp?.toStringAsFixed(0) ?? '${toD(m.d?['aporte_clp'])?.toInt() ?? 400000}');
     _dol = TextEditingController(text: (toD(m.d?['dolar']) ?? 1000).toStringAsFixed(2));
     _tasa = int.tryParse(m.local('vh_tasa') ?? '') ?? 12;
   }
@@ -553,27 +571,53 @@ class _VhCandidatasState extends State<VhCandidatas> {
     return pagina(m, [
       const Titulo('Top 10 para comprar'),
       Nota('${m.d?['tit_top'] ?? ''}. Precio y RSI de hoy; filtro y valor esperado del ranking.'),
-      ...m.lista('top10').map((t) => InkWell(onTap: () => abrirAnalisis(context, m, '${t['tk']}'), child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(child: Text.rich(TextSpan(children: [
-                TextSpan(text: '#${t['n']}  ', style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
-                TextSpan(text: '${t['tk']}', style: TextStyle(color: hexColor(t['color']), fontWeight: FontWeight.w800, fontSize: 16)),
-                TextSpan(text: '  ${t['e']}', style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
-              ]))),
-              Etiqueta('${t['ver']}', tono: tonoVeredicto('${t['ver']}')),
-            ]),
-            Spark(((t['spark'] as List?) ?? []).map((e) => toD(e) ?? 0).toList(), color: hexColor(t['color']), alto: 40),
-            Grilla([Dato('Precio', usd(toD(t['px']))), Dato('Valor esperado', usd(toD(t['ve']))), Dato('Descuento', pct(toD(t['desc'])), color: colorDe(toD(t['desc'])))]),
-            const SizedBox(height: 6),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              etiquetaRsi(toD(t['rsi'])),
-              Etiqueta('Vol. ${nf(toD(t['vrel']), 2)}×'),
-              Etiqueta('${t['sec']}'),
-              Etiqueta(t['cart'] == 'no' ? 'no la tienes' : 'en cartera', tono: t['cart'] == 'no' ? Tono.inf : Tono.pos),
-            ]),
-            const SizedBox(height: 4),
-            Nota('${t['filtro']} · técnico: ${t['tec']}'),
-          ])))),
+      LayoutBuilder(builder: (c, k) {
+        // 1 columna en el celular, 2 en pantallas anchas: el gráfico no se estira.
+        final cols = k.maxWidth >= 820 ? 2 : 1;
+        final w = (k.maxWidth - (cols - 1) * 10) / cols;
+        Widget dato(String t, String v, {Color? col}) => Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(t, style: const TextStyle(fontSize: 11, color: AppColors.mut)),
+              Text(v, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: col)),
+            ]));
+        return Wrap(spacing: 10, children: [
+          for (final t in m.lista('top10'))
+            SizedBox(width: w, child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => abrirAnalisis(context, m, '${t['tk']}'),
+              child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  LogoActivo('${t['tk']}', tam: 38),
+                  const SizedBox(width: 10),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text.rich(TextSpan(children: [
+                      TextSpan(text: '${t['tk']}', style: TextStyle(color: Colores.de('${t['tk']}'), fontWeight: FontWeight.w800, fontSize: 16)),
+                      TextSpan(text: '   #${t['n']}', style: const TextStyle(color: AppColors.mut, fontSize: 12)),
+                    ])),
+                    Text('${t['e']} · ${t['sec'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 12)),
+                  ])),
+                  Etiqueta('${t['ver']}', tono: tonoVeredicto('${t['ver']}')),
+                ]),
+                const SizedBox(height: 10),
+                GraficoPrecio(c: ((t['spark'] as List?) ?? []).map((e) => toD(e) ?? 0).toList(), ref: toD(t['ve']), refNombre: 'Valor esperado', alto: 130),
+                const SizedBox(height: 8),
+                Row(children: [
+                  dato('Precio', usd(toD(t['px']))),
+                  dato('Valor esperado', usd(toD(t['ve']))),
+                  dato('Descuento', pct(toD(t['desc'])), col: colorDe(toD(t['desc']))),
+                  dato('RSI', nf(toD(t['rsi']), 1), col: (toD(t['rsi']) ?? 50) >= 70 ? AppColors.down : (toD(t['rsi']) ?? 50) <= 50 ? AppColors.up : null),
+                ]),
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  Etiqueta('Vol. ${nf(toD(t['vrel']), 2)}×'),
+                  Etiqueta(t['cart'] == 'no' ? 'no la tienes' : 'en cartera', tono: t['cart'] == 'no' ? Tono.inf : Tono.pos),
+                  Etiqueta('técnico: ${t['tec']}', tono: '${t['tec']}'.contains('✓') ? Tono.pos : Tono.amb),
+                ]),
+                const SizedBox(height: 4),
+                Nota('${t['filtro']}'),
+              ])),
+            )),
+        ]);
+      }),
       Titulo('Ranking completo (${rk.length} activos analizados)'),
       TextField(decoration: const InputDecoration(hintText: 'Buscar ticker o empresa', prefixIcon: Icon(Icons.search)),
           onChanged: (v) => setState(() { _q = v.trim().toLowerCase(); _lim = 40; })),
@@ -584,7 +628,9 @@ class _VhCandidatasState extends State<VhCandidatas> {
       Panel(child: Column(children: [
         if (lista.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Nota('Sin resultados')),
         ...lista.take(_lim).map((r) => InkWell(onTap: () => abrirAnalisis(context, m, '${r['tk']}'), child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 34, child: Nota('${r['n']}')),
+              SizedBox(width: 30, child: Nota('${r['n']}')),
+              LogoActivo('${r['tk']}', tam: 30),
+              const SizedBox(width: 10),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text.rich(TextSpan(children: [TextSpan(text: '${r['tk']}', style: const TextStyle(fontWeight: FontWeight.w800)), TextSpan(text: '  ${r['e']}', style: const TextStyle(color: AppColors.mut, fontSize: 12.5))])),
                 Nota('${r['tipo']} · aprueba ${pct(toD(r['ap']), 0, false)} · ${usd(toD(r['px']))} → ${usd(toD(r['ve']), 0)}'),
@@ -595,7 +641,7 @@ class _VhCandidatasState extends State<VhCandidatas> {
             ])))),
         if (lista.length > _lim) TextButton(onPressed: () => setState(() => _lim += 40), child: Text('Ver ${math.min(40, lista.length - _lim)} más')),
       ])),
-      Nota('Ranking del ${m.d?['corte_rk'] ?? ''} (precios de ese corte). Para rehacerlo con datos de hoy, pide «actualiza el ranking». Para analizar cualquier ticker en vivo, usa la pestaña Terminal.'),
+      Nota('Ranking del ${m.d?['corte_rk'] ?? ''} (precios de ese corte). Para rehacerlo con datos de hoy, pide «actualiza el ranking». Para analizar cualquier ticker en vivo, usa la pestaña Mercado.'),
     ]);
   }
 }
