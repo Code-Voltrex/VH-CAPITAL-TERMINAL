@@ -62,6 +62,13 @@ class _VhShellState extends State<VhShell> {
   // Libera el modelo al cerrar.
   @override
   void dispose() { _reloj?.cancel(); if (widget.modelo == null) _m.dispose(); super.dispose(); }
+  // Transición suave entre pestañas.
+  Widget _animado() => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: Curves.easeOut,
+        transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0, 0.015), end: Offset.zero).animate(a), child: c)),
+        child: KeyedSubtree(key: ValueKey(_i), child: _cuerpo()),
+      );
   // Cambia de pestaña.
   void _ir(int i) => setState(() => _i = i);
 
@@ -103,9 +110,6 @@ class _VhShellState extends State<VhShell> {
     return Scaffold(
       // La Terminal trae su propia barra superior.
       appBar: AppBar(toolbarHeight: 62, title: titulo, actions: [
-        // Mostrar u ocultar montos.
-        ListenableBuilder(listenable: _m, builder: (c, _) => IconButton(tooltip: _m.ocultar ? 'Mostrar montos' : 'Ocultar montos',
-            icon: Icon(_m.ocultar ? Icons.visibility_off_outlined : Icons.visibility_outlined), onPressed: _m.alternarOcultar)),
         // Inversores (perfiles públicos).
         if (widget.conTerminal) IconButton(tooltip: 'Inversores', icon: const Icon(Icons.groups_outlined),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VhInversores(_m)))),
@@ -154,9 +158,9 @@ class _VhShellState extends State<VhShell> {
                 destinations: [for (final d in _dest) NavigationRailDestination(icon: Icon(d.$1), label: Text(d.$2))],
               ),
               const VerticalDivider(width: 1),
-              Expanded(child: _cuerpo()),
+              Expanded(child: _animado()),
             ])
-          : SafeArea(child: _cuerpo()),
+          : SafeArea(child: _animado()),
       // Asistente IA, disponible desde todas las pestañas.
       // Botón del Motor V.H. con los colores de la app (azul y verde).
       floatingActionButton: BotonIA(onTap: () => abrirAsistente(context, _m)),

@@ -176,13 +176,10 @@ class _VhInicioState extends State<VhInicio> {
         if (m.pos.any((p) => (p.s('factor') ?? '').isNotEmpty)) Panel(child: Dato('Motor de IA (referencia 70%)', '${nf(ia * 100, 0)}%', color: ia > .7 ? AppColors.warn : null)),
         Panel(child: Dato('Mejor hoy', m.pos.isEmpty ? '—' : () { final x = [...m.pos]..sort((a, b) => (b.ch ?? 0).compareTo(a.ch ?? 0)); return '${x.first.tk} ${pct(x.first.ch, 2)}'; }())),
       ]),
-      // ── Mapa de posiciones ──
-      if (m.pos.isNotEmpty) const Titulo('Mapa de tu cartera'),
-      if (m.pos.isNotEmpty) Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        MapaPosiciones(m.pos, alTocar: (tk) => abrirAnalisis(context, m, tk)),
-        const SizedBox(height: 6),
-        const Nota('Tamaño = peso en tu cartera · color = cómo le va hoy (verde sube, rojo baja).'),
-      ])),
+      // ── Tu cartera: mapa o tabla ──
+      if (m.pos.isNotEmpty) VistaCartera(m, abrir: (tk) => abrirAnalisis(context, m, tk),
+          comprar: (tk, px) => dialogoOperacion(context, m, true, tk0: tk, precio: px),
+          vender: (tk, px) => dialogoOperacion(context, m, false, tk0: tk, precio: px)),
       // ── Próximos eventos ──
       if (m.pos.isNotEmpty) const Titulo('Próximos eventos'),
       if (m.pos.isNotEmpty) EventosCartera(m.pos.map((p) => p.tk).toList()),
@@ -280,7 +277,9 @@ class VhCartera extends StatelessWidget {
       const Padding(padding: EdgeInsets.only(top: 6), child: Nota('Precios y técnico en vivo (Yahoo, cada minuto). Valor esperado, gatillos y veredicto: del último análisis. Toca una posición para ver su análisis completo.')),
       if (m.pos.isEmpty) const Aviso('Todavía no hay posiciones. Toca «Registrar compra» con el ticker, las acciones y el precio que pagaste.'),
       if (m.pos.isNotEmpty) const Titulo('Mis acciones'),
-      if (m.pos.isNotEmpty) TablaMisAcciones(m, abrir: (tk) => abrirAnalisis(context, m, tk)),
+      if (m.pos.isNotEmpty) Panel(child: TablaMisAcciones(m, abrir: (tk) => abrirAnalisis(context, m, tk),
+          comprar: (tk, px) => dialogoOperacion(context, m, true, tk0: tk, precio: px),
+          vender: (tk, px) => dialogoOperacion(context, m, false, tk0: tk, precio: px))),
       const Titulo('Posición por posición'),
       Nota('Costos y cantidades: ${m.d?['fuente_pos'] ?? ''}. Línea azul punteada = tu costo; toca o arrastra el gráfico para ver cada día.'),
       // Una tarjeta por posición.
@@ -560,7 +559,7 @@ class VhCandidatas extends StatefulWidget {
 
 class _VhCandidatasState extends State<VhCandidatas> {
   // Filtro de veredicto, búsqueda y cuántas filas mostrar.
-  String _ver = 'TODAS', _q = '';
+  String _ver = 'TODAS', _q = '', _ord = 'n';
   int _lim = 40;
   @override
   Widget build(BuildContext context) {
@@ -568,6 +567,9 @@ class _VhCandidatasState extends State<VhCandidatas> {
     final rk = m.lista('ranking');
     // Filtra por veredicto y texto.
     final lista = rk.where((r) => (_ver == 'TODAS' || r['ver'] == _ver) && (_q.isEmpty || '${r['tk']} ${r['e']}'.toLowerCase().contains(_q))).toList();
+    // Orden elegido: puesto, mayor descuento o más métricas aprobadas.
+    if (_ord == 'desc') lista.sort((a, b) => (toD(b['desc']) ?? -9).compareTo(toD(a['desc']) ?? -9));
+    if (_ord == 'ap') lista.sort((a, b) => (toD(b['ap']) ?? 0).compareTo(toD(a['ap']) ?? 0));
     return pagina(m, [
       const Titulo('Top 10 para comprar'),
       Nota('${m.d?['tit_top'] ?? ''}. Precio y RSI de hoy; filtro y valor esperado del ranking.'),
@@ -625,6 +627,13 @@ class _VhCandidatasState extends State<VhCandidatas> {
       Wrap(spacing: 6, runSpacing: 6, children: ['TODAS', 'COMPRAR', 'ACUMULAR', 'MANTENER', 'VIGILAR', 'EVITAR', 'VENDER'].map((v) => ChoiceChip(
           label: Text('${v == 'TODAS' ? 'Todas' : v[0] + v.substring(1).toLowerCase()} (${v == 'TODAS' ? rk.length : rk.where((r) => r['ver'] == v).length})'),
           selected: _ver == v, onSelected: (_) => setState(() { _ver = v; _lim = 40; }))).toList()),
+      const SizedBox(height: 6),
+      Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        const Text('Ordenar por:', style: TextStyle(fontSize: 12, color: AppColors.mut)),
+        for (final o in [('n', 'Puesto'), ('desc', 'Mayor descuento'), ('ap', 'Filtro aprobado')])
+          ChoiceChip(visualDensity: VisualDensity.compact, showCheckmark: false, label: Text(o.$2, style: const TextStyle(fontSize: 12)),
+              selected: _ord == o.$1, onSelected: (_) => setState(() => _ord = o.$1)),
+      ]),
       Panel(child: Column(children: [
         if (lista.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Nota('Sin resultados')),
         ...lista.take(_lim).map((r) => InkWell(onTap: () => abrirAnalisis(context, m, '${r['tk']}'), child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

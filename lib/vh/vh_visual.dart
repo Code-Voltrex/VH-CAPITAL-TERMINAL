@@ -298,7 +298,52 @@ class _ListaNoticiasState extends State<ListaNoticias> {
 class HistoriaCartera {
   final List<DateTime> t;
   final List<double> valor, invertido;
-  HistoriaCartera(this.t, this.valor, this.invertido);
+  // Dinero nuevo que entró cada día (para no confundirlo con ganancia) y si son horas de un día (1D).
+  final List<double> flujos;
+  final bool intradia;
+  HistoriaCartera(this.t, this.valor, this.invertido, {List<double>? flujos, this.intradia = false})
+      : flujos = flujos ?? List<double>.filled(t.length, 0);
+
+  /// Recorte desde el índice i0.
+  HistoriaCartera desde(int i0) => HistoriaCartera(t.sublist(i0), valor.sublist(i0), invertido.sublist(i0), flujos: flujos.sublist(i0), intradia: intradia);
+
+  /// Ganancia del período (sin contar el dinero nuevo) y rentabilidad ponderada por tiempo (como los brókers).
+  (double, double?) rendimiento() {
+    if (valor.length < 2) return (0, null);
+    var g = valor.last - valor.first;
+    var r = 1.0;
+    for (var k = 1; k < valor.length; k++) {
+      g -= flujos[k];
+      if (valor[k - 1] > 0) r *= (valor[k] - flujos[k]) / valor[k - 1];
+    }
+    return (g, r - 1);
+  }
+
+  /// Cartera de hoy hora a hora (velas de 5 minutos) con la base del cierre anterior.
+  static Future<HistoriaCartera?> hoy(VhModelo m) async {
+    if (m.pos.isEmpty) return null;
+    final ss = <Pos, Serie>{};
+    await Future.wait(m.pos.map((p) async { final s = await Mercado.serie(p.tk, rango: '1d', intervalo: '5m'); if (s != null && s.c.isNotEmpty) ss[p] = s; }));
+    if (ss.isEmpty) return null;
+    final base = ss.values.reduce((a, b) => a.t.length >= b.t.length ? a : b);
+    final caja = m.admin ? m.efectivo : 0.0;
+    var previo = caja;
+    for (final e in ss.entries) { previo += e.key.acc * (e.value.previo ?? e.value.c.first); }
+    final valor = <double>[];
+    final idx = {for (final p in ss.keys) p: 0};
+    for (final d in base.t) {
+      var v = caja;
+      for (final e in ss.entries) {
+        var k = idx[e.key]!;
+        while (k + 1 < e.value.t.length && !e.value.t[k + 1].isAfter(d)) { k++; }
+        idx[e.key] = k;
+        v += e.key.acc * e.value.c[k];
+      }
+      valor.add(v);
+    }
+    // Primer punto: el cierre anterior (para que el día parta de ahí).
+    return HistoriaCartera([base.t.first.subtract(const Duration(minutes: 5)), ...base.t], [previo, ...valor], List<double>.filled(valor.length + 1, previo), intradia: true);
+  }
 
   static HistoriaCartera? _ultima;
   static DateTime? _cuando;
@@ -364,12 +409,13 @@ class HistoriaCartera {
       valor.add(v);
       nuevos.add(nuevo);
     }
+    final flujos = [for (var k = 0; k < nuevos.length; k++) k == 0 ? 0.0 : nuevos[k] - nuevos[k - 1]];
     // Capital invertido: base inicial + dinero nuevo; la base se fija para que hoy la ganancia sea la misma de tu cartera.
     final costoHoy = m.costo;
     final base0 = math.max(0.0, costoHoy + caja - nuevo);
     final inv = <double>[for (final x in nuevos) base0 + x];
     if (m.valor > 0) { valor[valor.length - 1] = m.valor + caja; inv[inv.length - 1] = costoHoy + caja; }
-    _ultima = HistoriaCartera(fechas, valor, inv);
+    _ultima = HistoriaCartera(fechas, valor, inv, flujos: flujos);
     _cuando = DateTime.now();
     _firma = firma;
     return _ultima;
@@ -442,18 +488,33 @@ class _PintaCartera extends CustomPainter {
     // Área del valor.
     final gana = h.valor.last >= h.invertido.last;
     final col = gana ? AppColors.up : AppColors.down;
+    // Curva suave (sin pasarse de los puntos reales).
     final pv = Path()..moveTo(x(0), y(h.valor[0]));
-    for (var k = 1; k < n; k++) { pv.lineTo(x(k), y(h.valor[k])); }
+    for (var k = 1; k < n; k++) {
+      final mx = (x(k - 1) + x(k)) / 2;
+      pv.cubicTo(mx, y(h.valor[k - 1]), mx, y(h.valor[k]), x(k), y(h.valor[k]));
+    }
     final area = Path.from(pv)..lineTo(x(n - 1), arriba + alto)..lineTo(x(0), arriba + alto)..close();
     cv.drawPath(area, Paint()..shader = ui.Gradient.linear(Offset(0, arriba), Offset(0, arriba + alto), [col.withOpacity(0.32), col.withOpacity(0.0)]));
     cv.drawPath(pv, Paint()..color = col..strokeWidth = 2..style = PaintingStyle.stroke..strokeJoin = StrokeJoin.round);
-    // Capital invertido (escalones).
-    final pi = Path()..moveTo(x(0), y(h.invertido[0]));
-    for (var k = 1; k < n; k++) { pi.lineTo(x(k), y(h.invertido[k - 1])); pi.lineTo(x(k), y(h.invertido[k])); }
-    cv.drawPath(pi, Paint()..color = const Color(0xFF9FB3C8)..strokeWidth = 1.4..style = PaintingStyle.stroke);
+    if (h.intradia) {
+      // 1D: cierre anterior como línea punteada.
+      final yb = y(h.invertido.first);
+      for (var xx = izq; xx < izq + w; xx += 8) { cv.drawLine(Offset(xx, yb), Offset(math.min(xx + 4, izq + w), yb), Paint()..color = const Color(0xFF9FB3C8)..strokeWidth = 1); }
+    } else {
+      // Capital invertido (escalones suaves).
+      final pi = Path()..moveTo(x(0), y(h.invertido[0]));
+      for (var k = 1; k < n; k++) {
+        if (h.invertido[k] == h.invertido[k - 1]) { pi.lineTo(x(k), y(h.invertido[k])); continue; }
+        final mx = (x(k - 1) + x(k)) / 2;
+        pi.cubicTo(mx, y(h.invertido[k - 1]), mx, y(h.invertido[k]), x(k), y(h.invertido[k]));
+      }
+      cv.drawPath(pi, Paint()..color = const Color(0xFF9FB3C8)..strokeWidth = 1.4..style = PaintingStyle.stroke);
+    }
     // Fechas.
     for (final k in [0, n ~/ 3, 2 * n ~/ 3, n - 1]) {
-      _txt(cv, fechaCorta(h.t[k], largo: n > 300), Offset(math.min(x(k), izq + w - 40), arriba + alto + 6));
+      _txt(cv, h.intradia ? '${h.t[k].hour.toString().padLeft(2, '0')}:${h.t[k].minute.toString().padLeft(2, '0')}' : fechaCorta(h.t[k], largo: n > 300),
+          Offset(math.min(x(k), izq + w - 40), arriba + alto + 6));
     }
     // Cursor.
     if (i != null) {
@@ -462,8 +523,10 @@ class _PintaCartera extends CustomPainter {
       cv.drawCircle(Offset(x(k), y(h.valor[k])), 4, Paint()..color = col);
       cv.drawCircle(Offset(x(k), y(h.invertido[k])), 3.5, Paint()..color = const Color(0xFF9FB3C8));
       final g = h.valor[k] - h.invertido[k];
-      final lineas = ['${h.t[k].day.toString().padLeft(2, '0')}-${h.t[k].month.toString().padLeft(2, '0')}-${h.t[k].year}',
-        'Valor ${fmt(h.valor[k])}', 'Invertido ${fmt(h.invertido[k])}', 'Ganancia ${fmt(g)} (${pct(h.invertido[k] == 0 ? null : g / h.invertido[k])})'];
+      final lineas = [
+        h.intradia ? 'Hoy ${h.t[k].hour.toString().padLeft(2, '0')}:${h.t[k].minute.toString().padLeft(2, '0')}' : '${h.t[k].day.toString().padLeft(2, '0')}-${h.t[k].month.toString().padLeft(2, '0')}-${h.t[k].year}',
+        'Valor ${fmt(h.valor[k])}', h.intradia ? 'Cierre anterior ${fmt(h.invertido[k])}' : 'Invertido ${fmt(h.invertido[k])}',
+        '${h.intradia ? 'Hoy' : 'Ganancia'} ${fmt(g)} (${pct(h.invertido[k] == 0 ? null : g / h.invertido[k])})'];
       const anchoT = 168.0;
       final bx = x(k) + 10 + anchoT > izq + w ? x(k) - 10 - anchoT : x(k) + 10;
       final r = RRect.fromRectAndRadius(Rect.fromLTWH(bx, arriba + 4, anchoT, 70), const Radius.circular(8));
@@ -533,14 +596,16 @@ class MapaPosiciones extends StatelessWidget {
           Positioned.fromRect(rect: rs[i].deflate(2), child: GestureDetector(
             onTap: alTocar == null ? null : () => alTocar!(ps[i].tk),
             child: Container(
-              padding: const EdgeInsets.all(8),
+              padding: EdgeInsets.all(rs[i].height < 46 ? 2 : 8),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(10),
                 color: Color.lerp(const Color(0xFF1A2230), (ps[i].ch ?? 0) >= 0 ? const Color(0xFF1F7A3A) : const Color(0xFF8B2A2A),
                     ((ps[i].ch ?? 0).abs() / 0.04).clamp(0.15, 1.0))!,
               ),
               child: rs[i].width < 60 || rs[i].height < 46
-                  ? Center(child: Text(ps[i].tk, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800)))
+                  ? (rs[i].height < 22 || rs[i].width < 30
+                      ? Tooltip(message: '${ps[i].tk} ${pct(ps[i].ch, 2)} hoy', child: const SizedBox.expand())
+                      : FittedBox(fit: BoxFit.scaleDown, child: Text('${ps[i].tk} ${pct(ps[i].ch, 1)}', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800))))
                   : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
                         if (rs[i].width > 110) ...[LogoActivo(ps[i].tk, tam: 22), const SizedBox(width: 6)],
@@ -847,17 +912,16 @@ class CabeceraCartera extends StatefulWidget {
 
 class _CabeceraCarteraState extends State<CabeceraCartera> {
   String _r = 'Inicio';
-  Future<HistoriaCartera?>? _f;
+  Future<HistoriaCartera?>? _f, _f1d;
   String _firma = '';
 
   @override
   Widget build(BuildContext context) {
     final m = widget.m;
     final firma = m.pos.map((p) => '${p.tk}${p.acc}').join();
-    if (_f == null || firma != _firma) { _firma = firma; _f = HistoriaCartera.calcular(m); }
-    final valor = m.valor, costo = m.costo, pnl = valor - costo;
-    final diaMonto = m.pos.fold<double>(0, (a, p) => a + p.valor * (p.ch ?? 0) / (1 + (p.ch ?? 0)));
-    final dia = valor - diaMonto == 0 ? null : diaMonto / (valor - diaMonto);
+    if (_f == null || firma != _firma) { _firma = firma; _f = HistoriaCartera.calcular(m); _f1d = null; }
+    if (_r == '1D') _f1d ??= HistoriaCartera.hoy(m);
+    final valor = m.valor, costo = m.costo;
     return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         const Text('Mi cartera', style: TextStyle(color: AppColors.mut, fontSize: 13)),
@@ -870,87 +934,171 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
       ]),
       const SizedBox(height: 2),
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(m.din(valor, 2), style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.5)))),
-        IconButton(visualDensity: VisualDensity.compact, onPressed: m.alternarOcultar, icon: Icon(m.ocultar ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20, color: AppColors.mut)),
+        Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: AnimatedSwitcher(duration: const Duration(milliseconds: 250),
+            child: Text(m.din(valor + (m.admin ? m.efectivo : 0), 2), key: ValueKey('${m.ocultar}${m.moneda}${valor.toStringAsFixed(0)}'),
+                style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.5))))),
+        IconButton(tooltip: m.ocultar ? 'Mostrar montos' : 'Ocultar montos', visualDensity: VisualDensity.compact, onPressed: m.alternarOcultar,
+            icon: Icon(m.ocultar ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20, color: AppColors.mut)),
       ]),
-      Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        _pildora('${pnl >= 0 ? '+' : ''}${m.din(pnl)}  ${pct(costo == 0 ? null : pnl / costo)}', pnl, 'total'),
-        _pildora('${diaMonto >= 0 ? '+' : ''}${m.din(diaMonto)}  ${pct(dia, 2)}', dia, 'hoy'),
-      ]),
-      const SizedBox(height: 12),
-      FutureBuilder<HistoriaCartera?>(future: _f, builder: (c, s) {
-        if (s.connectionState != ConnectionState.done) return const SizedBox(height: 230, child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
+      Text('Acciones ${m.din(valor)}${m.admin ? ' · caja ${m.din(m.efectivo, 2)}' : ''} · costo ${m.din(costo)}', style: const TextStyle(color: AppColors.mut, fontSize: 12)),
+      const SizedBox(height: 10),
+      FutureBuilder<HistoriaCartera?>(future: _r == '1D' ? _f1d : _f, builder: (c, s) {
+        if (s.connectionState != ConnectionState.done) return const SizedBox(height: 280, child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
         final h = s.data;
-        if (h == null) return const SizedBox(height: 60, child: Center(child: Nota('Aún no hay historia para graficar.')));
-        // Recorte por rango.
-        final fin = h.t.last;
-        final desde = switch (_r) {
-          '1S' => fin.subtract(const Duration(days: 7)),
-          '1M' => fin.subtract(const Duration(days: 31)),
-          '3M' => fin.subtract(const Duration(days: 92)),
-          'YTD' => DateTime(fin.year, 1, 1),
-          '1A' => fin.subtract(const Duration(days: 365)),
-          _ => h.t.first,
-        };
-        var i0 = h.t.indexWhere((d) => !d.isBefore(desde));
-        if (i0 < 0 || h.t.length - i0 < 2) i0 = math.max(0, h.t.length - 2);
-        final hh = HistoriaCartera(h.t.sublist(i0), h.valor.sublist(i0), h.invertido.sublist(i0));
-        final gR = hh.valor.last - hh.invertido.last - (hh.valor.first - hh.invertido.first);
+        if (h == null) return SizedBox(height: 80, child: Center(child: Nota(_r == '1D' ? 'Sin datos de hoy (mercado cerrado o sin conexión).' : 'Aún no hay historia para graficar.')));
+        // Recorte por rango (como el bróker: 1D, 1S, MTD, 1M, YTD, 1A, Inicio).
+        HistoriaCartera hh = h;
+        var desdeInicio = false;
+        if (_r != '1D') {
+          final fin = h.t.last;
+          final desde = switch (_r) {
+            '1S' => fin.subtract(const Duration(days: 7)),
+            'MTD' => DateTime(fin.year, fin.month, 1).subtract(const Duration(days: 1)),
+            '1M' => DateTime(fin.year, fin.month - 1, fin.day),
+            'YTD' => DateTime(fin.year - 1, 12, 31),
+            '1A' => DateTime(fin.year - 1, fin.month, fin.day),
+            _ => h.t.first,
+          };
+          var i0 = h.t.lastIndexWhere((d) => !d.isAfter(desde));
+          if (i0 < 0) i0 = 0;
+          if (h.t.length - i0 < 2) i0 = math.max(0, h.t.length - 2);
+          desdeInicio = i0 == 0;
+          hh = h.desde(i0);
+        }
+        final (g, r) = hh.rendimiento();
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          GraficoCartera(hh, fmt: (v) => m.ocultar ? '•••' : (m.moneda == 'CLP' ? 'CLP ${_corto(v * m.dolar)}' : 'US\$${_corto(v)}')),
-          const SizedBox(height: 8),
           Row(children: [
-            Expanded(child: Wrap(spacing: 4, children: [
-              for (final r in ['1S', '1M', '3M', 'YTD', '1A', 'Inicio'])
-                ChoiceChip(visualDensity: VisualDensity.compact, label: Text(r, style: const TextStyle(fontSize: 12)), selected: _r == r, onSelected: (_) => setState(() => _r = r)),
-            ])),
+            Text('${g >= 0 ? '+' : ''}${m.din(g, 2)}', style: TextStyle(color: colorDe(g), fontWeight: FontWeight.w800, fontSize: 15)),
+            const SizedBox(width: 8),
+            ChipCambio(r),
+            const SizedBox(width: 8),
+            Expanded(child: Text(_etiqueta(_r), style: const TextStyle(color: AppColors.mut, fontSize: 12))),
           ]),
+          const SizedBox(height: 8),
+          AnimatedSwitcher(duration: const Duration(milliseconds: 300), child: KeyedSubtree(key: ValueKey(_r),
+              child: GraficoCartera(hh, alto: 250, fmt: (v) => m.ocultar ? '•••' : (m.moneda == 'CLP' ? 'CLP ${_corto(v * m.dolar)}' : 'US\$${_corto(v)}')))),
+          const SizedBox(height: 8),
+          Center(child: Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.center, children: [
+            for (final x in ['1D', '1S', 'MTD', '1M', 'YTD', '1A', 'Inicio'])
+              ChoiceChip(visualDensity: VisualDensity.compact, showCheckmark: false, label: Text(x, style: const TextStyle(fontSize: 12)), selected: _r == x,
+                  onSelected: (_) => setState(() => _r = x)),
+          ])),
           const SizedBox(height: 6),
           Wrap(spacing: 14, runSpacing: 4, children: [
-            _ley(AppColors.up, 'Valor (acciones + ventas sin reinvertir)'),
-            _ley(const Color(0xFF9FB3C8), 'Capital invertido (dinero nuevo)'),
-            Text('Ganancia en el período: ${m.din(gR)}', style: TextStyle(fontSize: 12, color: colorDe(gR), fontWeight: FontWeight.w700)),
+            _ley(g >= 0 ? AppColors.up : AppColors.down, _r == '1D' ? 'Valor de hoy' : 'Valor (acciones + caja)'),
+            _ley(const Color(0xFF9FB3C8), _r == '1D' ? 'Cierre anterior' : 'Capital invertido'),
           ]),
-          const SizedBox(height: 4),
-          const Nota('Desde tu primera operación registrada (cierres de Yahoo Finance). Lo que vendes queda como caja hasta que lo reinviertes; solo el dinero nuevo sube el capital invertido. Toca o arrastra para ver cada día.'),
+          if (desdeInicio) Padding(padding: EdgeInsets.only(top: 4), child: Nota('Tu registro de operaciones parte el ${h.t.first.day.toString().padLeft(2, '0')}-${h.t.first.month.toString().padLeft(2, '0')}-${h.t.first.year}: este período se calcula desde esa fecha hasta que cargue tu historial completo.')),
         ]);
       }),
     ]));
   }
 
+  static String _etiqueta(String r) => const {
+        '1D': 'hoy', '1S': 'última semana', 'MTD': 'en lo que va del mes', '1M': 'último mes', 'YTD': 'en lo que va del año', '1A': 'último año', 'Inicio': 'desde el inicio'}[r] ?? '';
+
   static String _corto(double v) => v.abs() >= 1e6 ? '${nf(v / 1e6, 1)} M' : v.abs() >= 1e4 ? '${nf(v / 1e3, 0)} k' : nf(v, 0);
   Widget _ley(Color c, String t) => Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 14, height: 3, color: c), const SizedBox(width: 5), Text(t, style: const TextStyle(fontSize: 12, color: AppColors.mut))]);
-  Widget _pildora(String t, double? x, String suf) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(color: (x ?? 0) >= 0 ? const Color(0xFF12301D) : const Color(0xFF3A1616), borderRadius: BorderRadius.circular(20)),
-        child: Text('$t $suf', style: TextStyle(color: colorDe(x), fontWeight: FontWeight.w700, fontSize: 12.5)),
-      );
 }
 
-// ═════════════════════════ MIS ACCIONES (tabla) ═════════════════════════
-class TablaMisAcciones extends StatelessWidget {
+// ═════════════════════════ MIS ACCIONES (tabla ordenable, filas que se abren) ═════════════════════════
+class TablaMisAcciones extends StatefulWidget {
   final VhModelo m;
   final void Function(String) abrir;
-  const TablaMisAcciones(this.m, {super.key, required this.abrir});
+  final void Function(String, double)? comprar, vender;
+  const TablaMisAcciones(this.m, {super.key, required this.abrir, this.comprar, this.vender});
+  @override
+  State<TablaMisAcciones> createState() => _TablaMisAccionesState();
+}
+
+class _TablaMisAccionesState extends State<TablaMisAcciones> {
+  // Columna de orden y sentido; filas abiertas.
+  String _orden = 'dist';
+  bool _desc = true;
+  final Set<String> _abiertas = {};
+
+  double _clave(Pos p) => switch (_orden) {
+        'tk' => -p.tk.codeUnitAt(0).toDouble(),
+        'precio' => p.px,
+        'hoy' => p.ch ?? 0,
+        'total' => p.pnlPct,
+        'costo' => p.costoTotal,
+        _ => p.valor,
+      };
+
+  void _ordenar(String k) => setState(() { if (_orden == k) { _desc = !_desc; } else { _orden = k; _desc = true; } });
 
   @override
   Widget build(BuildContext context) {
+    final m = widget.m;
     final tot = m.valor;
-    final ps = [...m.pos]..sort((a, b) => b.valor.compareTo(a.valor));
+    final ps = [...m.pos]..sort((a, b) => _desc ? _clave(b).compareTo(_clave(a)) : _clave(a).compareTo(_clave(b)));
     return LayoutBuilder(builder: (c, k) {
       final ancho = k.maxWidth >= 760;
-      Widget cab(String t, {int f = 2, TextAlign a = TextAlign.right}) => Expanded(flex: f, child: Text(t, textAlign: a, style: const TextStyle(fontSize: 11.5, color: AppColors.mut)));
-      return Panel(child: Column(children: [
-        if (ancho) Padding(padding: const EdgeInsets.only(bottom: 6), child: Row(children: [
-          cab('Activo', f: 4, a: TextAlign.left), cab('Distribución'), cab('Precio'), cab('Valor'), cab('Costo'), cab('Hoy'), cab('Total'),
+      Widget cab(String t, String clave, {int f = 2, TextAlign a = TextAlign.right}) => Expanded(flex: f, child: InkWell(
+            onTap: () => _ordenar(clave),
+            child: Row(mainAxisAlignment: a == TextAlign.left ? MainAxisAlignment.start : MainAxisAlignment.end, children: [
+              if (_orden == clave) Icon(_desc ? Icons.arrow_downward : Icons.arrow_upward, size: 12, color: const Color(0xFF6FB3FF)),
+              Text(t, style: TextStyle(fontSize: 11.5, color: _orden == clave ? const Color(0xFF6FB3FF) : AppColors.mut)),
+            ]),
+          ));
+      return Column(children: [
+        if (!ancho) SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+          const Text('Ordenar: ', style: TextStyle(fontSize: 12, color: AppColors.mut)),
+          for (final o in [('dist', 'Peso'), ('hoy', 'Hoy'), ('total', 'Ganancia'), ('precio', 'Precio')])
+            Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(visualDensity: VisualDensity.compact, showCheckmark: false,
+                label: Row(mainAxisSize: MainAxisSize.min, children: [Text(o.$2, style: const TextStyle(fontSize: 12)),
+                  if (_orden == o.$1) Icon(_desc ? Icons.arrow_downward : Icons.arrow_upward, size: 12)]),
+                selected: _orden == o.$1, onSelected: (_) => _ordenar(o.$1))),
         ])),
-        for (final p in ps) InkWell(
-          onTap: () => abrir(p.tk),
-          borderRadius: BorderRadius.circular(10),
-          child: Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: ancho ? _filaAncha(p, tot) : _filaAngosta(p, tot)),
+        if (ancho) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 6), child: Row(children: [
+          cab('Activo', 'tk', f: 4, a: TextAlign.left), cab('Distribución', 'dist'), cab('Precio', 'precio'), cab('Valor', 'dist'),
+          cab('Costo', 'costo'), cab('Hoy', 'hoy'), cab('Total', 'total'),
+        ])),
+        for (final p in ps) AnimatedSize(
+          duration: const Duration(milliseconds: 220), curve: Curves.easeOut, alignment: Alignment.topCenter,
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 2),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: _abiertas.contains(p.tk) ? const Color(0xFF151C29) : Colors.transparent),
+            child: Column(children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() => _abiertas.contains(p.tk) ? _abiertas.remove(p.tk) : _abiertas.add(p.tk)),
+                child: Padding(padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4), child: ancho ? _filaAncha(p, tot) : _filaAngosta(p, tot)),
+              ),
+              if (_abiertas.contains(p.tk)) _detalle(p),
+            ]),
+          ),
         ),
-      ]));
+        const Padding(padding: EdgeInsets.only(top: 4), child: Nota('Toca una fila para ver su detalle; toca un encabezado para ordenar.')),
+      ]);
     });
+  }
+
+  Widget _detalle(Pos p) {
+    final fs = ((p.m['spark_f'] as List?) ?? []).map((x) => DateTime.tryParse('$x')).whereType<DateTime>().toList();
+    Widget d(String t, String v, {Color? c}) => Padding(padding: const EdgeInsets.only(right: 18, bottom: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t, style: const TextStyle(fontSize: 11, color: AppColors.mut)),
+          Text(v, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c)),
+        ]));
+    final rsi = toD(p.m['rsi']);
+    return Padding(padding: const EdgeInsets.fromLTRB(10, 0, 10, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      GraficoPrecio(t: fs.length == p.spark.length ? fs : null, c: p.spark, ref: p.costo, alto: 140),
+      const SizedBox(height: 8),
+      Wrap(children: [
+        d('RSI (14)', nf(rsi, 1), c: rsi == null ? null : rsi >= 70 ? AppColors.down : rsi <= 50 ? AppColors.up : AppColors.warn),
+        d('Volumen', '${nf(toD(p.m['vrel']), 2)}×'),
+        d('Valor esperado', usd(p.ve)),
+        d('Descuento', pct(p.desc), c: colorDe(p.desc)),
+        d('Venta 1 · 2', '${usd(p.venta1, 0)} · ${usd(p.venta2, 0)}'),
+        d('Desde máx. 52 sem.', pct(toD(p.m['h52']) == null ? null : p.px / toD(p.m['h52'])! - 1)),
+      ]),
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        FilledButton.tonalIcon(onPressed: () => widget.abrir(p.tk), icon: const Icon(Icons.insights, size: 18), label: const Text('Análisis completo')),
+        if (widget.comprar != null) OutlinedButton.icon(onPressed: () => widget.comprar!(p.tk, p.px), icon: const Icon(Icons.add, size: 18), label: const Text('Compra')),
+        if (widget.vender != null) OutlinedButton.icon(onPressed: () => widget.vender!(p.tk, p.px), icon: const Icon(Icons.remove, size: 18), label: const Text('Venta')),
+      ]),
+    ]));
   }
 
   Widget _activo(Pos p) => Row(children: [
@@ -965,7 +1113,7 @@ class TablaMisAcciones extends StatelessWidget {
   Widget _dist(Pos p, double tot) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(color: p.color.withOpacity(0.18), borderRadius: BorderRadius.circular(8)),
-        child: Text('${nf(tot == 0 ? 0 : p.valor / tot * 100, 1)}%', style: TextStyle(color: p.color, fontWeight: FontWeight.w700, fontSize: 12)),
+        child: Text('${nf(tot == 0 ? 0 : p.valor / tot * 100, 2)}%', style: TextStyle(color: p.color, fontWeight: FontWeight.w700, fontSize: 12)),
       );
 
   Widget _dos(String a, String b, {Color? ca, Color? cb}) => Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -974,6 +1122,7 @@ class TablaMisAcciones extends StatelessWidget {
       ]);
 
   Widget _filaAncha(Pos p, double tot) {
+    final m = widget.m;
     final hoy = p.valor * (p.ch ?? 0) / (1 + (p.ch ?? 0));
     return Row(children: [
       Expanded(flex: 4, child: _activo(p)),
@@ -989,7 +1138,8 @@ class TablaMisAcciones extends StatelessWidget {
   Widget _filaAngosta(Pos p, double tot) => Column(children: [
         Row(children: [
           Expanded(child: _activo(p)),
-          _dos(m.din(p.valor, 2), '${pct(p.pnlPct, 2)} total', cb: colorDe(p.pnl)),
+          _dos(widget.m.din(p.valor, 2), '${pct(p.pnlPct, 2)} total', cb: colorDe(p.pnl)),
+          Icon(_abiertas.contains(p.tk) ? Icons.expand_less : Icons.expand_more, size: 18, color: AppColors.mut),
         ]),
         const SizedBox(height: 6),
         Row(children: [
@@ -1002,6 +1152,45 @@ class TablaMisAcciones extends StatelessWidget {
           Text('${pct(p.ch, 2)} hoy', style: TextStyle(fontSize: 11.5, color: colorDe(p.ch), fontWeight: FontWeight.w700)),
         ]),
       ]);
+}
+
+/// Tu cartera en dos vistas: mapa de calor o tabla (botón para cambiar).
+class VistaCartera extends StatefulWidget {
+  final VhModelo m;
+  final void Function(String) abrir;
+  final void Function(String, double)? comprar, vender;
+  const VistaCartera(this.m, {super.key, required this.abrir, this.comprar, this.vender});
+  @override
+  State<VistaCartera> createState() => _VistaCarteraState();
+}
+
+class _VistaCarteraState extends State<VistaCartera> {
+  late bool _mapa = widget.m.local('vh_vista') != 'tabla';
+  @override
+  Widget build(BuildContext context) => Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('Tu cartera', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+          SegmentedButton<bool>(
+            style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact),
+            segments: const [ButtonSegment(value: true, label: Text('Mapa'), icon: Icon(Icons.grid_view_rounded, size: 16)),
+              ButtonSegment(value: false, label: Text('Tabla'), icon: Icon(Icons.table_rows_outlined, size: 16))],
+            selected: {_mapa}, showSelectedIcon: false,
+            onSelectionChanged: (x) { setState(() => _mapa = x.first); widget.m.guardarLocal('vh_vista', _mapa ? 'mapa' : 'tabla'); },
+          ),
+        ]),
+        const SizedBox(height: 10),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 280),
+          transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SizeTransition(sizeFactor: a, axisAlignment: -1, child: c)),
+          child: _mapa
+              ? Column(key: const ValueKey('mapa'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  MapaPosiciones(widget.m.pos, alto: 260, alTocar: widget.abrir),
+                  const SizedBox(height: 6),
+                  const Nota('Tamaño = peso en tu cartera · color = cómo le va hoy · toca un activo para ver su análisis.'),
+                ])
+              : TablaMisAcciones(widget.m, key: const ValueKey('tabla'), abrir: widget.abrir, comprar: widget.comprar, vender: widget.vender),
+        ),
+      ]));
 }
 
 // ═════════════════════════ PRÓXIMOS EVENTOS ═════════════════════════
