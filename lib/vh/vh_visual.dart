@@ -360,7 +360,8 @@ class HistoriaCartera {
       if (f == null || n == null || p == null || o['tk'] == null) continue;
       ops.add((f, '${o['tk']}', o['t'] == 'COMPRA' ? n : -n, p));
     }
-    ops.sort((a, b) => a.$1.compareTo(b.$1));
+    // Mismo día: primero las ventas (su dinero financia las compras de ese día).
+    ops.sort((a, b) { final k = a.$1.compareTo(b.$1); return k != 0 ? k : (a.$3 < 0 ? 0 : 1).compareTo(b.$3 < 0 ? 0 : 1); });
     if (m.pos.isEmpty && ops.isEmpty) return null;
     final hoy = DateTime.now();
     final inicio = ops.isEmpty ? hoy.subtract(const Duration(days: 365)) : ops.first.$1.subtract(const Duration(days: 3));
