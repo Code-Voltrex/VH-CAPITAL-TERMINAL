@@ -461,7 +461,6 @@ class Motor {
         if (p.acc % 2 != 0) 'par a medias',
         if (p.venta1 != null && p.px >= p.venta1!) 'en venta 1',
         if (rsi != null && rsi >= 70) 'RSI ≥ 70',
-        if ((p.desc ?? 0) >= 0.20) 'descuento ≥ 20%',
       ];
       b.writeln('- **${p.tk}** ${pct(tot == 0 ? null : p.valor / tot, 1, false)} del total · ${pct(p.pnlPct)} · hoy ${pct(p.ch, 2)} · RSI ${nf(rsi, 1)} · vol ${nf(toD(p.m['vrel']), 2)}× · ${p.ve == null ? 'sin DCF' : 'descuento ${pct(p.desc)}'}${flags.isEmpty ? '' : ' · ${flags.join(', ')}'}');
       if (p.acc % 2 != 0) avisos.add('Cerrar el par de ${p.tk} va primero en el próximo aporte.');
@@ -551,7 +550,7 @@ class Motor {
       var i = 1;
       for (final g in ((x['g'] as List?) ?? [])) {
         final t = '$g';
-        b.writeln('- G${i++}: ${t.startsWith('G4') ? 'G4 · integridad contable y de gestión (común a todas)' : t}');
+        b.writeln(t.startsWith('G4') ? '- G4 · integridad contable y de gestión (común a todas)' : '- G${i++}: $t');
       }
     }
     return Respuesta(b.toString().trim(), fuentes: ['Diario de decisiones / tus tesis'], tickers: f.map((x) => '${x['tk']}').toList());
