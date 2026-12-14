@@ -1,4 +1,4 @@
-// Asistente IA de V.H. Capital: chat con datos del día, tu cartera, el método y la memoria compartida.
+// Motor V.H.: la IA propia de V.H. Capital (chat). Sin modelos externos: calcula con datos del día, aplica el método y aprende de todos.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 // Supabase (función «asistente» y consentimiento).
@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme.dart';
 // Módulo V.H. Capital.
 import 'vh_model.dart';
+import 'vh_motor.dart';
 import 'vh_util.dart';
 
 /// Un mensaje del chat.
@@ -40,8 +41,9 @@ class VhAsistente extends StatefulWidget {
 }
 
 class _VhAsistenteState extends State<VhAsistente> {
-  // Conversación de esta sesión (se mantiene mientras la app esté abierta).
+  // Conversación de esta sesión (se mantiene mientras la app esté abierta) y último activo nombrado.
   static final List<_Msg> _chat = [];
+  static String? _ultimoTicker;
   final _q = TextEditingController();
   final _scroll = ScrollController();
   bool _pensando = false;
@@ -70,8 +72,8 @@ class _VhAsistenteState extends State<VhAsistente> {
       final fila = await c.from('ia_consent').select('consentido').eq('user_id', uid).maybeSingle();
       if (fila != null || !mounted) return;
       final si = await showDialog<bool>(context: context, barrierDismissible: false, builder: (c2) => AlertDialog(
-            title: const Text('¿Ayudas a que la IA aprenda?'),
-            content: const Text('El asistente mejora con todos los usuarios. Si aceptas:\n\n'
+            title: const Text('¿Ayudas a que el Motor V.H. aprenda?'),
+            content: const Text('El motor mejora con todos los usuarios. Si aceptas:\n\n'
                 '• Las respuestas que marques con 👍 se guardan en la memoria compartida, sin tu nombre.\n'
                 '• Los activos que buscas cuentan para las tendencias (solo totales).\n\n'
                 'Nunca se comparten tu cartera, tus montos ni preguntas sobre tu cartera. Puedes cambiarlo cuando quieras con el botón ⚙ de esta pantalla.'),
@@ -115,20 +117,24 @@ class _VhAsistenteState extends State<VhAsistente> {
   Future<void> _enviar([String? texto]) async {
     final p = (texto ?? _q.text).trim();
     if (p.isEmpty || _pensando) return;
-    final historial = _chat.where((x) => !x.error).toList();
-    setState(() { _chat.add(_Msg('yo', p)); _q.clear(); _pensando = true; });
+        setState(() { _chat.add(_Msg('yo', p)); _q.clear(); _pensando = true; });
     _bajar();
     try {
-      if (widget.m.demo) throw 'demo';
-      final r = await Supabase.instance.client.functions.invoke('asistente', body: {
-        'pregunta': p,
-        'tickers': [if (widget.ticker != null) widget.ticker],
-        'historial': [for (final h in historial.skip(historial.length > 6 ? historial.length - 6 : 0)) {'rol': h.rol, 'texto': h.texto}],
-      });
-      final d = Map<String, dynamic>.from((r.data as Map?) ?? {});
-      if (d['error'] != null) throw '${d['error']}';
-      setState(() => _chat.add(_Msg('ia', '${d['answer'] ?? 'Sin respuesta.'}',
-          fuentes: ((d['sources'] as List?) ?? []).map((e) => '$e').toList(), id: d['query_id']?.toString())));
+      // Si la pregunta no nombra activo, usa el de la conversación (p. ej. «¿y su RSI?»).
+      final previo = widget.ticker ?? _ultimoTicker;
+      final r = await Motor.responder(widget.m, p, ticker: Motor.tickers(p, widget.m).isEmpty && RegExp(r'\b(su|sus|esa|esta|ella|él)\b', caseSensitive: false).hasMatch(p) ? previo : widget.ticker);
+      if (r.tickers.isNotEmpty) _ultimoTicker = r.tickers.first;
+      // Registro propio (para 👍/👎 y para que el motor mida su utilidad).
+      String? id;
+      if (!widget.m.demo) {
+        try {
+          final c = Supabase.instance.client;
+          final fila = await c.from('ia_queries').insert({'user_id': c.auth.currentUser?.id, 'tipo': r.tipo, 'ticker': r.tickers.isEmpty ? null : r.tickers.first,
+            'consulta': p, 'respuesta': r.texto, 'personal': r.personal}).select('id').single();
+          id = '${fila['id']}';
+        } catch (_) {}
+      }
+      setState(() => _chat.add(_Msg('ia', r.texto, fuentes: r.fuentes, id: id)));
     } catch (e) {
       setState(() => _chat.add(_Msg('ia', _error(e), error: true)));
     } finally {
@@ -138,26 +144,18 @@ class _VhAsistenteState extends State<VhAsistente> {
   }
 
   // Mensaje de error entendible.
-  String _error(Object e) {
-    final t = e is FunctionException ? '${e.status} ${e.details}' : '$e';
-    if (t == 'demo') return 'Vista de prueba: el asistente responde solo en la app instalada con sesión iniciada.';
-    if (t.contains('GEMINI_API_KEY')) return 'Falta activar la clave de Gemini en Supabase (Edge Functions → Secrets → GEMINI_API_KEY).';
-    if (t.contains('404') || t.contains('NOT_FOUND')) return 'El asistente aún no está instalado en Supabase. Cuando se instale, vuelve a preguntar.';
-    if (t.contains('429') || t.contains('agot')) return 'La IA gratuita llegó a su límite por ahora. Prueba de nuevo en unos minutos.';
-    return 'No pude responder: $t';
-  }
+  String _error(Object e) => 'No pude responder: $e';
 
   // 👍 / 👎.
   Future<void> _valorar(_Msg m, bool util) async {
     if (m.id == null || m.util != null) return;
     setState(() => m.util = util);
     try {
-      final r = await Supabase.instance.client.functions.invoke('asistente', body: {'accion': 'feedback', 'query_id': m.id, 'util': util});
-      final aprendido = (r.data as Map?)?['aprendido'] == true;
+      final aprendido = await Supabase.instance.client.rpc('motor_valorar', params: {'p_query': m.id, 'p_util': util}) == true;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(util
-            ? (aprendido ? 'Gracias: la IA aprendió esta respuesta para todos.' : 'Gracias. (Era sobre tu cartera o no compartes datos: queda solo para ti.)')
-            : 'Gracias: la IA no usará esta respuesta.')));
+            ? (aprendido ? 'Gracias: el motor aprendió esta respuesta para todos.' : 'Gracias. (Era sobre tu cartera o no compartes datos: queda solo para ti.)')
+            : 'Gracias: el motor la usará menos.')));
       }
     } catch (_) {}
   }
@@ -169,15 +167,17 @@ class _VhAsistenteState extends State<VhAsistente> {
         '¿Qué hago con el aporte de este mes?',
         '¿Mis posiciones tocaron algún gatillo?',
         'Compara TSM con NVDA',
-        '¿Qué es el PEG y cómo lo uso?',
-        '¿Cómo afecta la Fed a mi cartera?',
+        '¿Cómo está el mercado?',
+        '¿Qué es el PEG?',
+        '¿Qué has aprendido?',
+        '¿Qué están buscando?',
       ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Row(children: [Icon(Icons.auto_awesome, color: Color(0xFFE3B341)), SizedBox(width: 8), Text('Asistente V.H. Capital')]),
+        title: const Row(children: [Icon(Icons.auto_awesome, color: Color(0xFFE3B341)), SizedBox(width: 8), Text('Motor V.H.')]),
         actions: [IconButton(tooltip: 'Ajustes', icon: const Icon(Icons.settings_outlined), onPressed: _ajustes)],
       ),
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 860), child: Column(children: [
@@ -188,7 +188,7 @@ class _VhAsistenteState extends State<VhAsistente> {
                 const SizedBox(height: 10),
                 const Text('Pregúntame lo que quieras', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
-                const Text('Respondo con precios y técnico del día (Yahoo), tu cartera, el ranking y el método V.H. Capital, y aprendo de las respuestas útiles de todos.',
+                const Text('La IA propia de V.H. Capital: calcula con precios del día (Yahoo), tu cartera, el ranking y el método, y aprende de los resultados reales, las 👍 y las tendencias de todos.',
                     textAlign: TextAlign.center, style: TextStyle(color: AppColors.mut, fontSize: 13)),
                 const SizedBox(height: 18),
                 Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
@@ -261,7 +261,7 @@ class _Pensando extends StatelessWidget {
   Widget build(BuildContext context) => const Padding(padding: EdgeInsets.all(8), child: Row(children: [
         SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
         SizedBox(width: 10),
-        Text('Revisando precios del día, tu cartera y la memoria…', style: TextStyle(color: AppColors.mut, fontSize: 13)),
+        Text('Calculando con datos del día y lo aprendido…', style: TextStyle(color: AppColors.mut, fontSize: 13)),
       ]));
 }
 

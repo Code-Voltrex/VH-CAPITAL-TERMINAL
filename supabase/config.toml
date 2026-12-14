@@ -1,4 +1,0 @@
-project_id = "zwqejyxzgpjrubewletw"
-
-[functions.asistente]
-verify_jwt = false

@@ -918,6 +918,219 @@ language sql stable security definer set search_path = public as $$
   group by e.ticker order by 2 desc limit limite;
 $$;
 
+-- ════════ MOTOR V.H. (IA propia, sin modelos externos) ════════
+-- Señales: cada situación de un activo (ranking diario, análisis del motor, compras y ventas reales, e historia de mercado)
+-- con sus rasgos y su resultado posterior a 30, 90 y 180 días. Es la base de lo que el motor «aprende». Anónimo: sin user_id.
+create table if not exists public.motor_senales (
+  id bigserial primary key,
+  ticker text not null,
+  fecha date not null,
+  origen text not null,            -- ranking | motor | compra | venta | compra_vh | venta_vh | historico
+  precio numeric not null,
+  veredicto text,
+  feats jsonb not null default '{}'::jsonb,   -- rsi, caida52, dist200, vrel, desc, ap
+  r30 numeric, r90 numeric, r180 numeric,
+  creado timestamptz not null default now(),
+  unique (ticker, fecha, origen)
+);
+create index if not exists idx_ms_pend on public.motor_senales(fecha) where r180 is null;
+alter table public.motor_senales enable row level security;
+-- Nadie lee ni escribe directo: todo pasa por las funciones de abajo.
+
+-- Memoria de texto (búsqueda en español, sin embeddings).
+create index if not exists idx_iak_texto on public.ia_knowledge using gin (to_tsvector('spanish', coalesce(titulo, '') || ' ' || contenido));
+alter table public.ia_knowledge add column if not exists votos int not null default 0;
+
+-- Token de subida (GitHub).
+create or replace function public._motor_token_ok(p_token text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.vh_config where clave = 'token_subida' and valor = p_token);
+$$;
+
+-- GitHub: registra señales en lote (upsert).
+create or replace function public.motor_registrar(p_token text, p_filas jsonb)
+returns int language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public._motor_token_ok(p_token) then raise exception 'token inválido'; end if;
+  insert into public.motor_senales (ticker, fecha, origen, precio, veredicto, feats, r30, r90, r180)
+  select upper(x->>'ticker'), (x->>'fecha')::date, x->>'origen', (x->>'precio')::numeric, x->>'veredicto', coalesce(x->'feats', '{}'::jsonb),
+         (x->>'r30')::numeric, (x->>'r90')::numeric, (x->>'r180')::numeric
+  from jsonb_array_elements(p_filas) x
+  where (x->>'precio')::numeric > 0
+  on conflict (ticker, fecha, origen) do update
+    set precio = excluded.precio, veredicto = excluded.veredicto, feats = excluded.feats,
+        r30 = coalesce(excluded.r30, motor_senales.r30), r90 = coalesce(excluded.r90, motor_senales.r90), r180 = coalesce(excluded.r180, motor_senales.r180);
+  get diagnostics n = row_count;
+  return n;
+end; $$;
+
+-- GitHub: señales que ya cumplieron 30/90/180 días y no tienen resultado.
+create or replace function public.motor_pendientes(p_token text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public._motor_token_ok(p_token) then raise exception 'token inválido'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'ticker', ticker, 'fecha', fecha, 'precio', precio))
+    from public.motor_senales
+    where (r30 is null and fecha <= current_date - 30) or (r90 is null and fecha <= current_date - 90) or (r180 is null and fecha <= current_date - 180)), '[]'::jsonb);
+end; $$;
+
+-- GitHub: guarda resultados.
+create or replace function public.motor_resultados(p_token text, p_filas jsonb)
+returns int language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public._motor_token_ok(p_token) then raise exception 'token inválido'; end if;
+  update public.motor_senales s set
+    r30 = coalesce((x->>'r30')::numeric, s.r30), r90 = coalesce((x->>'r90')::numeric, s.r90), r180 = coalesce((x->>'r180')::numeric, s.r180)
+  from jsonb_array_elements(p_filas) x where s.id = (x->>'id')::bigint;
+  get diagnostics n = row_count;
+  return n;
+end; $$;
+
+-- GitHub: memoria de texto (reglas, contexto, fichas del ranking).
+create or replace function public.motor_conocimiento(p_token text, p_docs jsonb, p_fuentes text[] default null)
+returns int language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public._motor_token_ok(p_token) then raise exception 'token inválido'; end if;
+  insert into public.ia_knowledge (clave, fuente, ticker, titulo, contenido)
+  select x->>'clave', x->>'fuente', x->>'ticker', x->>'titulo', x->>'contenido' from jsonb_array_elements(p_docs) x
+  on conflict (clave) do update set fuente = excluded.fuente, ticker = excluded.ticker, titulo = excluded.titulo, contenido = excluded.contenido, creado_en = now();
+  get diagnostics n = row_count;
+  -- Borra lo que ya no viene (solo de las fuentes renovadas).
+  if p_fuentes is not null then
+    delete from public.ia_knowledge k where k.fuente = any(p_fuentes)
+      and not exists (select 1 from jsonb_array_elements(p_docs) x where x->>'clave' = k.clave);
+  end if;
+  return n;
+end; $$;
+
+-- App: registra una señal anónima (análisis del motor, compra o venta). Una por activo, día y origen.
+create or replace function public.motor_senal(p_ticker text, p_precio numeric, p_origen text, p_veredicto text, p_feats jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or p_origen not in ('motor', 'compra', 'venta') or p_precio is null or p_precio <= 0 then return; end if;
+  insert into public.motor_senales (ticker, fecha, origen, precio, veredicto, feats)
+  values (upper(p_ticker), (now() at time zone 'America/Santiago')::date, p_origen, p_precio, p_veredicto, coalesce(p_feats, '{}'::jsonb))
+  on conflict (ticker, fecha, origen) do nothing;
+end; $$;
+
+create or replace function public._clip(x numeric, lo numeric, hi numeric) returns numeric
+language sql immutable as $$ select case when x is null then null else least(greatest(x, lo), hi) end $$;
+
+-- App: «situaciones parecidas» — vecinos más cercanos por rasgos y su resultado real.
+create or replace function public.motor_similares(p_feats jsonb, p_k int default 150, p_ticker text default null)
+returns jsonb language sql stable security definer set search_path = public as $$
+  with base as (
+    select s.ticker, s.origen, s.r30, s.r90, s.r180,
+      -- Distancia media sobre los rasgos que ambos tienen (escalas 0–1).
+      (  coalesce(power(((s.feats->>'rsi')::numeric - (p_feats->>'rsi')::numeric) / 100, 2), 0) * 1.0
+       + coalesce(power(public._clip((s.feats->>'caida52')::numeric, 0, 0.8) - public._clip((p_feats->>'caida52')::numeric, 0, 0.8), 2), 0) * 1.5
+       + coalesce(power(public._clip((s.feats->>'dist200')::numeric, -0.5, 0.5) - public._clip((p_feats->>'dist200')::numeric, -0.5, 0.5), 2), 0) * 1.0
+       + coalesce(power(public._clip((s.feats->>'desc')::numeric, -1, 1) - public._clip((p_feats->>'desc')::numeric, -1, 1), 2), 0) * 2.0
+       + coalesce(power((s.feats->>'ap')::numeric - (p_feats->>'ap')::numeric, 2), 0) * 1.0
+      ) / nullif(
+         (case when s.feats ? 'rsi' and p_feats ? 'rsi' then 1.0 else 0 end)
+       + (case when s.feats ? 'caida52' and p_feats ? 'caida52' then 1.5 else 0 end)
+       + (case when s.feats ? 'dist200' and p_feats ? 'dist200' then 1.0 else 0 end)
+       + (case when s.feats ? 'desc' and p_feats ? 'desc' then 2.0 else 0 end)
+       + (case when s.feats ? 'ap' and p_feats ? 'ap' then 1.0 else 0 end), 0) as d,
+      (case when s.feats ? 'rsi' and p_feats ? 'rsi' then 1 else 0 end) + (case when s.feats ? 'caida52' and p_feats ? 'caida52' then 1 else 0 end)
+       + (case when s.feats ? 'dist200' and p_feats ? 'dist200' then 1 else 0 end) + (case when s.feats ? 'desc' and p_feats ? 'desc' then 1 else 0 end)
+       + (case when s.feats ? 'ap' and p_feats ? 'ap' then 1 else 0 end) as comunes
+    from public.motor_senales s
+    where s.r90 is not null
+  ), vec as (
+    select * from base where comunes >= 2 and d is not null order by d limit greatest(least(p_k, 500), 20)
+  )
+  select jsonb_build_object(
+    'n', count(*), 'dist', round(avg(d)::numeric, 4), 'rasgos', max(comunes),
+    'r30', round(avg(r30)::numeric, 4), 'r90', round(avg(r90)::numeric, 4), 'r180', round(avg(r180)::numeric, 4), 'n180', count(r180),
+    'mediana90', round((percentile_cont(0.5) within group (order by r90))::numeric, 4),
+    'gana90', round(avg(case when r90 > 0 then 1.0 else 0 end)::numeric, 4),
+    'peor90', round(min(r90)::numeric, 4), 'mejor90', round(max(r90)::numeric, 4),
+    'reales', count(*) filter (where origen <> 'historico'),
+    'mismo', (select jsonb_build_object('n', count(*), 'r90', round(avg(r90)::numeric, 4)) from public.motor_senales where p_ticker is not null and ticker = upper(p_ticker) and r90 is not null)
+  ) from vec;
+$$;
+
+-- App: qué ha aprendido el motor (resultados a 90 días por veredicto, RSI, caída, descuento y origen).
+create or replace function public.motor_aprendizaje()
+returns jsonb language sql stable security definer set search_path = public as $$
+  with s as (select * from public.motor_senales where r90 is not null),
+  g as (
+    select 'veredicto' as grupo, coalesce(veredicto, 'sin veredicto') as tramo, count(*) n, avg(r90) r90, avg(case when r90 > 0 then 1.0 else 0 end) gana from s where veredicto is not null group by 2
+    union all
+    select 'rsi', case when (feats->>'rsi')::numeric < 30 then '1 · menos de 30' when (feats->>'rsi')::numeric < 50 then '2 · 30 a 50' when (feats->>'rsi')::numeric < 70 then '3 · 50 a 70' else '4 · 70 o más' end,
+           count(*), avg(r90), avg(case when r90 > 0 then 1.0 else 0 end) from s where feats ? 'rsi' group by 2
+    union all
+    select 'caida', case when (feats->>'caida52')::numeric < 0.1 then '1 · menos de 10%' when (feats->>'caida52')::numeric < 0.2 then '2 · 10% a 20%' when (feats->>'caida52')::numeric < 0.35 then '3 · 20% a 35%' else '4 · 35% o más' end,
+           count(*), avg(r90), avg(case when r90 > 0 then 1.0 else 0 end) from s where feats ? 'caida52' group by 2
+    union all
+    select 'descuento', case when (feats->>'desc')::numeric < 0 then '1 · con prima' when (feats->>'desc')::numeric < 0.1 then '2 · 0% a 10%' when (feats->>'desc')::numeric < 0.2 then '3 · 10% a 20%' else '4 · 20% o más' end,
+           count(*), avg(r90), avg(case when r90 > 0 then 1.0 else 0 end) from s where feats ? 'desc' group by 2
+    union all
+    select 'origen', origen, count(*), avg(r90), avg(case when r90 > 0 then 1.0 else 0 end) from s group by 2
+  )
+  select jsonb_build_object(
+    'total', (select count(*) from public.motor_senales),
+    'evaluadas', (select count(*) from s),
+    'reales', (select count(*) from s where origen <> 'historico'),
+    'desde', (select min(fecha) from public.motor_senales),
+    'grupos', coalesce((select jsonb_agg(jsonb_build_object('grupo', grupo, 'tramo', tramo, 'n', n, 'r90', round(r90::numeric, 4), 'gana', round(gana::numeric, 4)) order by grupo, tramo) from g), '[]'::jsonb),
+    'utilidad', coalesce((select jsonb_agg(jsonb_build_object('tipo', z.tipo, 'n', z.n, 'utiles', z.u)) from
+       (select q.tipo, count(*) n, count(*) filter (where f.util) u from public.ia_feedback f join public.ia_queries q on q.id = f.query_id group by q.tipo) z), '[]'::jsonb)
+  );
+$$;
+
+-- App: búsqueda en la memoria (texto en español, ordenada por relevancia y votos).
+create or replace function public.motor_memoria(p_texto text, p_k int default 4)
+returns table(fuente text, ticker text, titulo text, contenido text, rango real)
+language sql stable security definer set search_path = public as $$
+  select k.fuente, k.ticker, k.titulo, k.contenido,
+         ts_rank(to_tsvector('spanish', coalesce(k.titulo, '') || ' ' || k.contenido), websearch_to_tsquery('spanish', p_texto)) * (1 + greatest(k.votos, 0) * 0.1)
+  from public.ia_knowledge k
+  where to_tsvector('spanish', coalesce(k.titulo, '') || ' ' || k.contenido) @@ websearch_to_tsquery('spanish', p_texto)
+  order by 5 desc limit least(p_k, 10);
+$$;
+
+-- App: 👍 de una respuesta. Si el usuario consiente y no es sobre su cartera, la memoria la aprende para todos.
+create or replace function public.motor_valorar(p_query uuid, p_util boolean)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare q record; ok boolean;
+begin
+  select * into q from public.ia_queries where id = p_query and user_id = auth.uid();
+  if q is null then return false; end if;
+  insert into public.ia_feedback (query_id, user_id, util) values (p_query, auth.uid(), p_util);
+  select coalesce(consentido, false) into ok from public.ia_consent where user_id = auth.uid();
+  if p_util and coalesce(ok, false) and not q.personal then
+    insert into public.ia_knowledge (clave, fuente, ticker, titulo, contenido, votos)
+    values ('qa:' || md5(lower(q.consulta)), 'qa', q.ticker, left(q.consulta, 120), 'Pregunta: ' || q.consulta || E'\nRespuesta útil: ' || q.respuesta, 1)
+    on conflict (clave) do update set votos = ia_knowledge.votos + 1, contenido = excluded.contenido;
+    return true;
+  elsif not p_util then
+    update public.ia_knowledge set votos = votos - 1 where clave = 'qa:' || md5(lower(q.consulta));
+    delete from public.ia_knowledge where clave = 'qa:' || md5(lower(q.consulta)) and votos < -1;
+  end if;
+  return false;
+end; $$;
+
+revoke all on function public.motor_registrar(text, jsonb) from public;
+revoke all on function public.motor_pendientes(text) from public;
+revoke all on function public.motor_resultados(text, jsonb) from public;
+revoke all on function public.motor_conocimiento(text, jsonb, text[]) from public;
+grant execute on function public.motor_registrar(text, jsonb), public.motor_pendientes(text), public.motor_resultados(text, jsonb),
+  public.motor_conocimiento(text, jsonb, text[]) to anon, authenticated;
+revoke all on function public.motor_senal(text, numeric, text, text, jsonb) from public;
+revoke all on function public.motor_similares(jsonb, int, text) from public;
+revoke all on function public.motor_aprendizaje() from public;
+revoke all on function public.motor_memoria(text, int) from public;
+revoke all on function public.motor_valorar(uuid, boolean) from public;
+grant execute on function public.motor_senal(text, numeric, text, text, jsonb), public.motor_similares(jsonb, int, text), public.motor_aprendizaje(),
+  public.motor_memoria(text, int), public.motor_valorar(uuid, boolean), public.ia_trending(int) to authenticated;
+revoke all on function public._motor_token_ok(text) from public;
+
 -- Verificación final.
 select case when exists (select 1 from public.profiles where rol = 'admin')
             then 'listo: tu usuario es @' || (select usuario from public.profiles where rol = 'admin' limit 1)
