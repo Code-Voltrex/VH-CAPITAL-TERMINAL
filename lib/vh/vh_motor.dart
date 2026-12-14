@@ -52,7 +52,7 @@ class Motor {
   static final _noTicker = {'A', 'O', 'Y', 'E', 'U', 'EL', 'LA', 'LO', 'LOS', 'LAS', 'UN', 'UNA', 'DE', 'DEL', 'EN', 'ES', 'SI', 'NO', 'MI', 'MIS', 'TU', 'YO',
     'QUE', 'QUÉ', 'CON', 'POR', 'PARA', 'RSI', 'DCF', 'PEG', 'ETF', 'ETN', 'BDC', 'ROE', 'ROIC', 'WACC', 'EBITDA', 'FCF', 'IA', 'AI', 'EE', 'UU', 'USA', 'USD',
     'CLP', 'PE', 'PER', 'EPS', 'VE', 'SMA', 'EMA', 'ATR', 'OBV', 'MACD', 'ADX', 'VIX', 'DXY', 'FED', 'IPC', 'PCE', 'IGC', 'DCA', 'SEC', 'CEO', 'CFO', 'OK',
-    'VS', 'S', 'P', 'TOP', 'GICS', 'EV', 'PIB', 'IPO', 'M', 'B', 'K', 'Q1', 'Q2', 'Q3', 'Q4', 'G4', 'F', 'Z', 'VH', 'V', 'H', 'NYSE', 'ADR', 'REIT', 'KPI'};
+    'VS', 'S', 'P', 'TOP', 'GICS', 'EV', 'PIB', 'IPO', 'M', 'B', 'K', 'Q1', 'Q2', 'Q3', 'Q4', 'G4', 'F', 'Z', 'VH', 'V.H', 'V', 'H', 'NYSE', 'CAPITAL', 'NASDAQ', 'ROA', 'YTD', 'MTD', 'ADR', 'REIT', 'KPI'};
   static const _nombres = {
     'bitcoin': 'BTC-USD', 'ethereum': 'ETH-USD', 'solana': 'SOL-USD', 'nvidia': 'NVDA', 'apple': 'AAPL', 'microsoft': 'MSFT', 'google': 'GOOGL', 'alphabet': 'GOOGL',
     'amazon': 'AMZN', 'tesla': 'TSLA', 'netflix': 'NFLX', 'tsmc': 'TSM', 'taiwan semiconductor': 'TSM', 'broadcom': 'AVGO', 'intel': 'INTC', 'oro': 'GC=F',
@@ -61,7 +61,9 @@ class Motor {
   };
 
   // Tickers escritos (mayúsculas o nombres comunes) + los de tu cartera escritos en minúscula.
-  static List<String> tickers(String t, VhModelo m) {
+  static List<String> tickers(String t0, VhModelo m) {
+    // El nombre del método no es un ticker («V.H. Capital», «VH Capital»).
+    final t = t0.replaceAll(RegExp(r'V\.?\s?H\.?\s*Capital', caseSensitive: false), ' ');
     final out = <String>{};
     for (final x in RegExp(r'(?<![A-Za-z0-9ÁÉÍÓÚÑÜáéíóúñü^])(\^?[A-Z]{1,5}(?:[.-][A-Z]{1,3})?)(?![A-Za-z0-9ÁÉÍÓÚÑÜáéíóúñü])').allMatches(t)) {
       final k = x.group(1)!;
@@ -126,7 +128,7 @@ class Motor {
       };
       return Respuesta(r.texto, fuentes: r.fuentes, tipo: t, personal: personal, tickers: r.tickers);
     } catch (e) {
-      return Respuesta('No pude completar el cálculo: $e', tipo: t, personal: personal);
+      return Respuesta('No pude completar esta respuesta ahora (sin conexión con el servidor o sin datos). Intenta de nuevo en un momento.', tipo: t, personal: personal);
     }
   }
 
@@ -404,7 +406,9 @@ class Motor {
   // ── Comparar ──
   static Future<Respuesta> _comparar(VhModelo m, List<String> tks) async {
     final ls = (await Future.wait(tks.take(3).map((t) => leer(m, t)))).whereType<Lectura>().toList();
-    if (ls.length < 2) return Respuesta('Necesito al menos 2 activos válidos para comparar (escribe sus tickers, ej. «Compara TSM con NVDA»).');
+    // Con un solo activo válido no se responde con un error: se analiza ese.
+    if (ls.length == 1) return _analizar(m, ls.first.s.sym);
+    if (ls.isEmpty) return Respuesta('No encontré esos activos en Yahoo Finance. Escribe el ticker exacto (ej. «Compara TSM con NVDA») o el nombre de la empresa.');
     const orden = ['COMPRAR', 'ACUMULAR', 'MANTENER', 'VIGILAR', 'EVITAR', 'VENDER'];
     final b = StringBuffer('## Comparación: ${ls.map((l) => l.s.sym).join(' vs ')}\n');
     for (final l in ls) {

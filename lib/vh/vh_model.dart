@@ -401,38 +401,40 @@ class VhModelo extends ChangeNotifier {
   // ───────── Acciones de los usuarios (no admin) ─────────
 
   /// Registra una compra (misma tabla que la cartera de la Terminal).
-  Future<void> registrarCompra(String tk, double acc, double precio) async {
+  Future<void> registrarCompra(String tk, double acc, double precio, {DateTime? fecha}) async {
+    final f = (fecha ?? DateTime.now()).toIso8601String().substring(0, 10);
     // Cuenta para las tendencias anónimas (solo suma si el usuario dio su consentimiento).
     AiService.logEvent('compra', ticker: tk);
     if (admin) {
       // Victor: queda pendiente hasta anotarla en operaciones.csv.
-      await Supabase.instance.client.from('vh_ops_app').insert({'user_id': Supabase.instance.client.auth.currentUser?.id, 'ticker': tk.toUpperCase(), 'tipo': 'COMPRA', 'acciones': acc, 'precio': precio});
+      await Supabase.instance.client.from('vh_ops_app').insert({'user_id': Supabase.instance.client.auth.currentUser?.id, 'ticker': tk.toUpperCase(), 'tipo': 'COMPRA', 'acciones': acc, 'precio': precio, 'fecha': f});
       await cargar(); await enVivo();
       return;
     }
-    await PortfolioService.addBuy(tk, pares: acc, precio: precio);
+    await PortfolioService.addBuy(tk, pares: acc, precio: precio, fecha: f);
     await cargar(); await enVivo();
   }
 
   /// Registra una venta: resta acciones (el costo promedio no cambia) y anota la operación con cantidad negativa.
-  Future<String?> registrarVenta(String tk, double acc, double precio) async {
+  Future<String?> registrarVenta(String tk, double acc, double precio, {DateTime? fecha}) async {
     final c = Supabase.instance.client; final uid = c.auth.currentUser?.id;
+    final f = (fecha ?? DateTime.now()).toIso8601String().substring(0, 10);
     if (uid == null) return 'Inicia sesión';
     if (admin) {
       // Victor: valida contra su cartera actual y queda pendiente hasta anotarla en operaciones.csv.
       final p = pos.where((x) => x.tk == tk.toUpperCase()).firstOrNull;
       if (p == null) return 'No tienes $tk';
-      if (acc > p.acc) return 'Solo tienes ${nf(p.acc, 0)} acciones de $tk';
-      await c.from('vh_ops_app').insert({'user_id': uid, 'ticker': tk.toUpperCase(), 'tipo': 'VENTA', 'acciones': acc, 'precio': precio});
+      if (acc > p.acc + 1e-6) return 'Solo tienes ${nf(p.acc, p.acc % 1 == 0 ? 0 : 4)} acciones de $tk';
+      await c.from('vh_ops_app').insert({'user_id': uid, 'ticker': tk.toUpperCase(), 'tipo': 'VENTA', 'acciones': acc, 'precio': precio, 'fecha': f});
       await cargar(); await enVivo();
       return null;
     }
     final filas = (await c.from('holdings').select().eq('user_id', uid).eq('ticker', tk.toUpperCase()).limit(1)) as List;
     if (filas.isEmpty) return 'No tienes $tk';
     final h = filas.first as Map; final tiene = toD(h['cantidad']) ?? 0;
-    if (acc > tiene) return 'Solo tienes ${nf(tiene, 0)} acciones de $tk';
-    await c.from('transactions').insert({'user_id': uid, 'ticker': tk.toUpperCase(), 'fecha': DateTime.now().toIso8601String().substring(0, 10), 'pares': -acc, 'precio': precio, 'nota': 'venta'});
-    if (tiene - acc <= 0) {
+    if (acc > tiene + 1e-6) return 'Solo tienes ${nf(tiene, tiene % 1 == 0 ? 0 : 4)} acciones de $tk';
+    await c.from('transactions').insert({'user_id': uid, 'ticker': tk.toUpperCase(), 'fecha': f, 'pares': -acc, 'precio': precio, 'nota': 'venta'});
+    if (tiene - acc <= 1e-6) {
       await c.from('holdings').delete().eq('id', h['id']);
     } else {
       await c.from('holdings').update({'cantidad': tiene - acc}).eq('id', h['id']);

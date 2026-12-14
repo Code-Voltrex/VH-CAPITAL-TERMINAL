@@ -46,7 +46,7 @@ class _VhShellState extends State<VhShell> {
     (Icons.warning_amber_outlined, 'Gatillos'),
     (Icons.manage_search, 'Ranking'),
     (Icons.receipt_long_outlined, 'Historial'),
-    (Icons.candlestick_chart_outlined, 'Mercado'),
+    (Icons.newspaper_outlined, 'Noticias'),
   ];
   // Carga los datos al abrir.
   // Reloj del modo en vivo (cada minuto).
@@ -76,7 +76,7 @@ class _VhShellState extends State<VhShell> {
   Widget _cuerpo() {
     // La Terminal no depende del paquete de VH Capital.
     // Mercado: buscador y análisis de cualquier activo (Yahoo).
-    if (_i == 6) return ListenableBuilder(listenable: _m, builder: (c, _) => VhMercado(_m));
+    if (_i == 6) return ListenableBuilder(listenable: _m, builder: (c, _) => VhNoticias(_m));
     // Escucha los cambios del modelo.
     return ListenableBuilder(listenable: _m, builder: (c, _) {
       // Primera carga sin datos: indicador o error.
@@ -135,7 +135,7 @@ class _VhShellState extends State<VhShell> {
               const SizedBox(width: 10),
               Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(_m.nombre ?? '@${_m.usuario ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.txt)),
-                Text(_m.email ?? '', style: const TextStyle(fontSize: 12, color: AppColors.mut)),
+                Text(_m.email ?? '', style: const TextStyle(fontSize: 13, color: AppColors.mut)),
               ])),
             ])),
             const PopupMenuDivider(),

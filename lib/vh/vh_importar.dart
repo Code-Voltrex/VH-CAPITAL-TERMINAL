@@ -456,17 +456,17 @@ class _VhImportarState extends State<VhImportar> {
           const Text('Si tu bróker no te entrega un archivo, copia esta plantilla en Excel o en un bloc de notas, reemplaza los ejemplos por tus movimientos y guárdala como CSV.',
               style: TextStyle(fontSize: 13)),
           const SizedBox(height: 8),
-          const Text('Tipos: deposito, retiro, compra, venta, dividendo, impuesto. Montos en dólares. Fecha día-mes-año.', style: TextStyle(fontSize: 12, color: AppColors.mut)),
+          const Text('Tipos: deposito, retiro, compra, venta, dividendo, impuesto. Montos en dólares. Fecha día-mes-año.', style: TextStyle(fontSize: 13, color: AppColors.mut)),
           const SizedBox(height: 10),
           Container(width: double.infinity, padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFF0B0F17), borderRadius: BorderRadius.circular(8)),
-              child: const SelectableText(_plantilla, style: TextStyle(fontFamily: 'monospace', fontSize: 12))),
+              child: const SelectableText(_plantilla, style: TextStyle(fontFamily: 'monospace', fontSize: 13))),
         ])),
         actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cerrar')),
           FilledButton.icon(onPressed: () { Navigator.pop(d); _copiar(_plantilla, 'Plantilla copiada'); }, icon: const Icon(Icons.copy, size: 16), label: const Text('Copiar plantilla'))],
       ));
 
   Widget _paso(String n, String t, String d) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        CircleAvatar(radius: 12, backgroundColor: const Color(0xFF2F81F7), child: Text(n, style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w700))),
+        CircleAvatar(radius: 12, backgroundColor: const Color(0xFF2F81F7), child: Text(n, style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w700))),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(t, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -487,19 +487,19 @@ class _VhImportarState extends State<VhImportar> {
       LayoutBuilder(builder: (c, k) {
         final w = k.maxWidth >= 600 ? (k.maxWidth - 24) / 4 : (k.maxWidth - 8) / 2;
         return Wrap(spacing: 8, runSpacing: 8, children: [for (final t in tiles) SizedBox(width: w, child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(t.$1, style: const TextStyle(fontSize: 12, color: AppColors.mut)),
+          Text(t.$1, style: const TextStyle(fontSize: 13, color: AppColors.mut)),
           const SizedBox(height: 4),
           FittedBox(fit: BoxFit.scaleDown, child: Text(t.$2, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
-          Text(t.$3, style: const TextStyle(fontSize: 11, color: AppColors.mut)),
+          Text(t.$3, style: const TextStyle(fontSize: 13, color: AppColors.mut)),
         ])))]);
       }),
       if (pos.isNotEmpty && imp.completa) ...[
         const SizedBox(height: 10),
         Panel(child: Column(children: [
           const Row(children: [
-            Expanded(flex: 3, child: Text('Activo', style: TextStyle(fontSize: 12, color: AppColors.mut))),
-            Expanded(flex: 2, child: Text('Acciones', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: AppColors.mut))),
-            Expanded(flex: 2, child: Text('Costo prom.', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: AppColors.mut))),
+            Expanded(flex: 3, child: Text('Activo', style: TextStyle(fontSize: 13, color: AppColors.mut))),
+            Expanded(flex: 2, child: Text('Acciones', textAlign: TextAlign.right, style: TextStyle(fontSize: 13, color: AppColors.mut))),
+            Expanded(flex: 2, child: Text('Costo prom.', textAlign: TextAlign.right, style: TextStyle(fontSize: 13, color: AppColors.mut))),
           ]),
           const Divider(),
           for (final e in (pos.entries.toList()..sort((a, b) => (b.value.$1 * b.value.$2).compareTo(a.value.$1 * a.value.$2))))

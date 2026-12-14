@@ -102,7 +102,7 @@ def fundamentos():
         print("FINNHUB_KEY no configurada: se omiten analistas, métricas y resultados.")
         return
     info = rpc("vh_tickers_seguidos", {}) or {}
-    seguidos = [t for t in info.get("seguidos", []) if re.fullmatch(r"[A-Z.\-]{1,6}", t)][:60]
+    seguidos = [t for t in info.get("seguidos", []) if re.fullmatch(r"[A-Z.\-]{1,6}", t)][:150]
     guardados = info.get("guardados", {})
     ranking = [r["tk"] for r in DATOS.get("ranking", [])]
     top = [t["tk"] for t in DATOS.get("top10", [])]

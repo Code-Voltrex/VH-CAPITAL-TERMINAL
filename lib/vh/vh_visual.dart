@@ -283,7 +283,7 @@ class _ListaNoticiasState extends State<ListaNoticias> {
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('${n['title']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, height: 1.3)),
                     const SizedBox(height: 3),
-                    Text('${n['publisher'] ?? ''} · ${haceCuanto(toD(n['providerPublishTime']))}', style: const TextStyle(color: AppColors.mut, fontSize: 11.5)),
+                    Text('${n['publisher'] ?? ''} · ${haceCuanto(toD(n['providerPublishTime']))}', style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
                   ])),
                 ])),
               ),
@@ -575,7 +575,7 @@ class _PintaCartera extends CustomPainter {
   final String Function(double) fmt;
   _PintaCartera(this.h, this.i, this.fmt);
 
-  void _txt(Canvas cv, String s, Offset o, {Color c = AppColors.mut, double f = 10.5, bool neg = false}) {
+  void _txt(Canvas cv, String s, Offset o, {Color c = AppColors.mut, double f = 11.5, bool neg = false}) {
     final tp = TextPainter(text: TextSpan(text: s, style: TextStyle(color: c, fontSize: f, fontWeight: neg ? FontWeight.w700 : FontWeight.w400)), textDirection: TextDirection.ltr)..layout();
     tp.paint(cv, o);
   }
@@ -615,7 +615,7 @@ class _PintaCartera extends CustomPainter {
     if (h.intradia) {
       // 1D: cierre anterior como línea punteada.
       final yb = y(h.invertido.first);
-      for (var xx = izq; xx < izq + w; xx += 8) { cv.drawLine(Offset(xx, yb), Offset(math.min(xx + 4, izq + w), yb), Paint()..color = const Color(0xFF9FB3C8)..strokeWidth = 1); }
+      for (var xx = izq; xx < izq + w; xx += 8) { cv.drawLine(Offset(xx, yb), Offset(math.min(xx + 4, izq + w), yb), Paint()..color = const Color(0xFFBCCADB)..strokeWidth = 1); }
     } else {
       // Capital invertido (escalones suaves).
       final pi = Path()..moveTo(x(0), y(h.invertido[0]));
@@ -624,7 +624,7 @@ class _PintaCartera extends CustomPainter {
         final mx = (x(k - 1) + x(k)) / 2;
         pi.cubicTo(mx, y(h.invertido[k - 1]), mx, y(h.invertido[k]), x(k), y(h.invertido[k]));
       }
-      cv.drawPath(pi, Paint()..color = const Color(0xFF9FB3C8)..strokeWidth = 1.4..style = PaintingStyle.stroke);
+      cv.drawPath(pi, Paint()..color = const Color(0xFFBCCADB)..strokeWidth = 1.4..style = PaintingStyle.stroke);
     }
     // Fechas.
     for (final k in [0, n ~/ 3, 2 * n ~/ 3, n - 1]) {
@@ -636,19 +636,19 @@ class _PintaCartera extends CustomPainter {
       final k = i!;
       cv.drawLine(Offset(x(k), arriba), Offset(x(k), arriba + alto), Paint()..color = AppColors.mut.withOpacity(0.6)..strokeWidth = 0.8);
       cv.drawCircle(Offset(x(k), y(h.valor[k])), 4, Paint()..color = col);
-      cv.drawCircle(Offset(x(k), y(h.invertido[k])), 3.5, Paint()..color = const Color(0xFF9FB3C8));
+      cv.drawCircle(Offset(x(k), y(h.invertido[k])), 3.5, Paint()..color = const Color(0xFFBCCADB));
       final g = h.valor[k] - h.invertido[k];
       final lineas = [
         h.intradia ? 'Hoy ${h.t[k].hour.toString().padLeft(2, '0')}:${h.t[k].minute.toString().padLeft(2, '0')}' : '${h.t[k].day.toString().padLeft(2, '0')}-${h.t[k].month.toString().padLeft(2, '0')}-${h.t[k].year}',
         'Valor ${fmt(h.valor[k])}', h.intradia ? 'Cierre anterior ${fmt(h.invertido[k])}' : 'Invertido ${fmt(h.invertido[k])}',
         '${h.intradia ? 'Hoy' : 'Ganancia'} ${fmt(g)} (${pct(h.invertido[k] == 0 ? null : g / h.invertido[k])})'];
-      const anchoT = 168.0;
+      const anchoT = 186.0;
       final bx = x(k) + 10 + anchoT > izq + w ? x(k) - 10 - anchoT : x(k) + 10;
-      final r = RRect.fromRectAndRadius(Rect.fromLTWH(bx, arriba + 4, anchoT, 70), const Radius.circular(8));
+      final r = RRect.fromRectAndRadius(Rect.fromLTWH(bx, arriba + 4, anchoT, 76), const Radius.circular(8));
       cv.drawRRect(r, Paint()..color = const Color(0xF0151B26));
       cv.drawRRect(r, Paint()..color = AppColors.line..style = PaintingStyle.stroke);
       for (var j = 0; j < lineas.length; j++) {
-        _txt(cv, lineas[j], Offset(bx + 9, arriba + 9 + j * 15.5), c: j == 3 ? colorDe(g) : (j == 0 ? AppColors.mut : AppColors.txt), f: 11.5, neg: j > 0);
+        _txt(cv, lineas[j], Offset(bx + 9, arriba + 9 + j * 16.5), c: j == 3 ? colorDe(g) : (j == 0 ? AppColors.mut : AppColors.txt), f: 12.5, neg: j > 0);
       }
     }
   }
@@ -720,7 +720,7 @@ class MapaPosiciones extends StatelessWidget {
               child: rs[i].width < 60 || rs[i].height < 46
                   ? (rs[i].height < 22 || rs[i].width < 30
                       ? Tooltip(message: '${ps[i].tk} ${pct(ps[i].ch, 2)} hoy', child: const SizedBox.expand())
-                      : FittedBox(fit: BoxFit.scaleDown, child: Text('${ps[i].tk} ${pct(ps[i].ch, 1)}', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800))))
+                      : FittedBox(fit: BoxFit.scaleDown, child: Text('${ps[i].tk} ${pct(ps[i].ch, 1)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800))))
                   : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
                         if (rs[i].width > 110) ...[LogoActivo(ps[i].tk, tam: 22), const SizedBox(width: 6)],
@@ -728,7 +728,7 @@ class MapaPosiciones extends StatelessWidget {
                       ]),
                       const Spacer(),
                       Text('${pct(ps[i].ch, 2)} hoy', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                      Text('${nf(tot == 0 ? 0 : ps[i].valor / tot * 100, 1)}% de la cartera', style: const TextStyle(fontSize: 11, color: Color(0xFFCAD5E2))),
+                      Text('${nf(tot == 0 ? 0 : ps[i].valor / tot * 100, 1)}% de la cartera', style: const TextStyle(fontSize: 13, color: Color(0xFFCAD5E2))),
                     ]),
             ),
           )),
@@ -838,12 +838,12 @@ class _TopMoversState extends State<TopMovers> {
         InkWell(
           onTap: () => widget.abrir('${lista[i]['tk']}'),
           child: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Row(children: [
-            SizedBox(width: 22, child: Text('${i + 1}', style: const TextStyle(color: AppColors.mut, fontSize: 12))),
+            SizedBox(width: 22, child: Text('${i + 1}', style: const TextStyle(color: AppColors.mut, fontSize: 13))),
             LogoActivo('${lista[i]['tk']}', tam: 30),
             const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${lista[i]['tk']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-              Text('${lista[i]['e']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 12)),
+              Text('${lista[i]['e']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 13)),
             ])),
             Text(usd(toD(lista[i]['px'])), style: const TextStyle(fontSize: 13)),
             const SizedBox(width: 10),
@@ -882,9 +882,9 @@ class MedidorAnalistas extends StatelessWidget {
     final score = n == 0 ? 3.0 : (fc * 1 + c * 2 + m * 3 + v * 4 + fv * 5) / n;
     final txt = score <= 1.5 ? 'Fuerte compra' : score <= 2.5 ? 'Compra' : score <= 3.5 ? 'Mantener' : score <= 4.5 ? 'Venta' : 'Fuerte venta';
     Widget barra(String t, double x, Color col) => Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Row(children: [
-          SizedBox(width: 96, child: Text(t, style: const TextStyle(fontSize: 12, color: AppColors.mut))),
+          SizedBox(width: 96, child: Text(t, style: const TextStyle(fontSize: 13, color: AppColors.mut))),
           Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: n == 0 ? 0 : x / n, minHeight: 7, backgroundColor: AppColors.head, color: col))),
-          SizedBox(width: 28, child: Text(nf(x, 0), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12))),
+          SizedBox(width: 28, child: Text(nf(x, 0), textAlign: TextAlign.right, style: const TextStyle(fontSize: 13))),
         ]));
     return Wrap(spacing: 20, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
       SizedBox(width: 170, height: 104, child: CustomPaint(painter: _PintaMedidor((5 - score) / 4), child: Align(alignment: Alignment.bottomCenter,
@@ -941,7 +941,7 @@ class PrecioObjetivoVH extends StatelessWidget {
             left: (f(x) * w - 40).clamp(0.0, w - 80), top: arriba ? 0 : 30, width: 80,
             child: Column(children: [
               if (!arriba) Container(width: 2, height: 8, color: col),
-              Text(t, textAlign: TextAlign.center, style: TextStyle(fontSize: 10.5, color: col, fontWeight: FontWeight.w700)),
+              Text(t, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: col, fontWeight: FontWeight.w700)),
               if (arriba) Container(width: 2, height: 8, color: col),
             ]));
         return SizedBox(height: 62, child: Stack(children: [
@@ -972,7 +972,7 @@ class Rendimientos extends StatelessWidget {
                 border: Border.all(color: e.value == null ? AppColors.line : (e.value! >= 0 ? AppColors.up : AppColors.down).withOpacity(0.35))),
             child: Column(children: [
               Text(pct(e.value), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: colorDe(e.value))),
-              Text(e.key, style: const TextStyle(fontSize: 11.5, color: AppColors.mut)),
+              Text(e.key, style: const TextStyle(fontSize: 12.5, color: AppColors.mut)),
             ]),
           ),
       ]);
@@ -1042,7 +1042,7 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
         const Text('Mi cartera', style: TextStyle(color: AppColors.mut, fontSize: 13)),
         const Spacer(),
         SegmentedButton<String>(
-          style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 11.5)),
+          style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 12.5)),
           segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'CLP', label: Text('CLP'))],
           selected: {m.moneda}, showSelectedIcon: false, onSelectionChanged: (s) => m.guardarPerfil({'moneda': s.first}),
         ),
@@ -1055,7 +1055,7 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
         IconButton(tooltip: m.ocultar ? 'Mostrar montos' : 'Ocultar montos', visualDensity: VisualDensity.compact, onPressed: m.alternarOcultar,
             icon: Icon(m.ocultar ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20, color: AppColors.mut)),
       ]),
-      Text('Acciones ${m.din(valor)}${m.efectivo != 0 ? ' · caja ${m.din(m.efectivo, 2)}' : ''} · costo ${m.din(costo)}', style: const TextStyle(color: AppColors.mut, fontSize: 12)),
+      Text('Acciones ${m.din(valor)}${m.efectivo != 0 ? ' · caja ${m.din(m.efectivo, 2)}' : ''} · costo ${m.din(costo)}', style: const TextStyle(color: AppColors.mut, fontSize: 13)),
       const SizedBox(height: 10),
       FutureBuilder<HistoriaCartera?>(future: _r == '1D' ? _f1d : _f, builder: (c, s) {
         if (s.connectionState != ConnectionState.done) return const SizedBox(height: 280, child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
@@ -1086,7 +1086,7 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
             const SizedBox(width: 8),
             ChipCambio(r),
             const SizedBox(width: 8),
-            Expanded(child: Text(_etiqueta(_r), style: const TextStyle(color: AppColors.mut, fontSize: 12))),
+            Expanded(child: Text(_etiqueta(_r), style: const TextStyle(color: AppColors.mut, fontSize: 13))),
           ]),
           const SizedBox(height: 8),
           AnimatedSwitcher(duration: const Duration(milliseconds: 300), child: KeyedSubtree(key: ValueKey(_r),
@@ -1094,13 +1094,13 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
           const SizedBox(height: 8),
           Center(child: Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.center, children: [
             for (final x in ['1D', '1S', 'MTD', '1M', 'YTD', '1A', 'Inicio'])
-              ChoiceChip(visualDensity: VisualDensity.compact, showCheckmark: false, label: Text(x, style: const TextStyle(fontSize: 12)), selected: _r == x,
+              ChoiceChip(visualDensity: VisualDensity.compact, showCheckmark: false, label: Text(x, style: const TextStyle(fontSize: 13)), selected: _r == x,
                   onSelected: (_) => setState(() => _r = x)),
           ])),
           const SizedBox(height: 6),
           Wrap(spacing: 14, runSpacing: 4, children: [
             _ley(g >= 0 ? AppColors.up : AppColors.down, _r == '1D' ? 'Valor de hoy' : 'Valor (acciones + caja)'),
-            _ley(const Color(0xFF9FB3C8), _r == '1D' ? 'Cierre anterior' : 'Capital invertido'),
+            _ley(const Color(0xFFBCCADB), _r == '1D' ? 'Cierre anterior' : 'Capital invertido'),
           ]),
           if (previa) Padding(padding: const EdgeInsets.only(top: 4), child: Nota('Detalle diario desde el ${_dmy(h.t.first)}. Antes: tus depósitos reales y el cuadre del bróker del ${h.cuadre == null ? '' : _dmy(h.cuadre!)}${aprox ? ' (≈ estimado entre esos puntos)' : ''}. El gráfico muestra el tramo con detalle diario.')),
           if (desdeInicio) Padding(padding: EdgeInsets.only(top: 4), child: Nota('Tu registro de operaciones parte el ${h.t.first.day.toString().padLeft(2, '0')}-${h.t.first.month.toString().padLeft(2, '0')}-${h.t.first.year}: este período se calcula desde esa fecha hasta que cargue tu historial completo.')),
@@ -1114,7 +1114,7 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
         '1D': 'hoy', '1S': 'última semana', 'MTD': 'en lo que va del mes', '1M': 'último mes', 'YTD': 'en lo que va del año', '1A': 'último año', 'Inicio': 'desde el inicio'}[r] ?? '';
 
   static String _corto(double v) => v.abs() >= 1e6 ? '${nf(v / 1e6, 1)} M' : v.abs() >= 1e4 ? '${nf(v / 1e3, 0)} k' : nf(v, 0);
-  Widget _ley(Color c, String t) => Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 14, height: 3, color: c), const SizedBox(width: 5), Text(t, style: const TextStyle(fontSize: 12, color: AppColors.mut))]);
+  Widget _ley(Color c, String t) => Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 14, height: 3, color: c), const SizedBox(width: 5), Text(t, style: const TextStyle(fontSize: 13, color: AppColors.mut))]);
 }
 
 // ═════════════════════════ MIS ACCIONES (tabla ordenable, filas que se abren) ═════════════════════════
@@ -1155,15 +1155,15 @@ class _TablaMisAccionesState extends State<TablaMisAcciones> {
             onTap: () => _ordenar(clave),
             child: Row(mainAxisAlignment: a == TextAlign.left ? MainAxisAlignment.start : MainAxisAlignment.end, children: [
               if (_orden == clave) Icon(_desc ? Icons.arrow_downward : Icons.arrow_upward, size: 12, color: const Color(0xFF6FB3FF)),
-              Text(t, style: TextStyle(fontSize: 11.5, color: _orden == clave ? const Color(0xFF6FB3FF) : AppColors.mut)),
+              Text(t, style: TextStyle(fontSize: 12.5, color: _orden == clave ? const Color(0xFF6FB3FF) : AppColors.mut)),
             ]),
           ));
       return Column(children: [
         if (!ancho) SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-          const Text('Ordenar: ', style: TextStyle(fontSize: 12, color: AppColors.mut)),
+          const Text('Ordenar: ', style: TextStyle(fontSize: 13, color: AppColors.mut)),
           for (final o in [('dist', 'Peso'), ('hoy', 'Hoy'), ('total', 'Ganancia'), ('precio', 'Precio')])
             Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(visualDensity: VisualDensity.compact, showCheckmark: false,
-                label: Row(mainAxisSize: MainAxisSize.min, children: [Text(o.$2, style: const TextStyle(fontSize: 12)),
+                label: Row(mainAxisSize: MainAxisSize.min, children: [Text(o.$2, style: const TextStyle(fontSize: 13)),
                   if (_orden == o.$1) Icon(_desc ? Icons.arrow_downward : Icons.arrow_upward, size: 12)]),
                 selected: _orden == o.$1, onSelected: (_) => _ordenar(o.$1))),
         ])),
@@ -1194,7 +1194,7 @@ class _TablaMisAccionesState extends State<TablaMisAcciones> {
   Widget _detalle(Pos p) {
     final fs = ((p.m['spark_f'] as List?) ?? []).map((x) => DateTime.tryParse('$x')).whereType<DateTime>().toList();
     Widget d(String t, String v, {Color? c}) => Padding(padding: const EdgeInsets.only(right: 18, bottom: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(t, style: const TextStyle(fontSize: 11, color: AppColors.mut)),
+          Text(t, style: const TextStyle(fontSize: 13, color: AppColors.mut)),
           Text(v, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c)),
         ]));
     final rsi = toD(p.m['rsi']);
@@ -1222,19 +1222,19 @@ class _TablaMisAccionesState extends State<TablaMisAcciones> {
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(p.tk, style: TextStyle(fontWeight: FontWeight.w800, color: p.color)),
-          Text(p.e, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 11.5)),
+          Text(p.e, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
         ])),
       ]);
 
   Widget _dist(Pos p, double tot) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(color: p.color.withOpacity(0.18), borderRadius: BorderRadius.circular(8)),
-        child: Text('${nf(tot == 0 ? 0 : p.valor / tot * 100, 2)}%', style: TextStyle(color: p.color, fontWeight: FontWeight.w700, fontSize: 12)),
+        child: Text('${nf(tot == 0 ? 0 : p.valor / tot * 100, 2)}%', style: TextStyle(color: p.color, fontWeight: FontWeight.w700, fontSize: 13)),
       );
 
   Widget _dos(String a, String b, {Color? ca, Color? cb}) => Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
         Text(a, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: ca)),
-        Text(b, style: TextStyle(fontSize: 11, color: cb ?? AppColors.mut)),
+        Text(b, style: TextStyle(fontSize: 13, color: cb ?? AppColors.mut)),
       ]);
 
   Widget _filaAncha(Pos p, double tot) {
@@ -1262,10 +1262,10 @@ class _TablaMisAccionesState extends State<TablaMisAcciones> {
           const SizedBox(width: 44),
           Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: tot == 0 ? 0 : p.valor / tot, minHeight: 5, backgroundColor: AppColors.head, color: p.color))),
           const SizedBox(width: 8),
-          Text('${nf(tot == 0 ? 0 : p.valor / tot * 100, 1)}%', style: const TextStyle(fontSize: 11.5, color: AppColors.mut)),
+          Text('${nf(tot == 0 ? 0 : p.valor / tot * 100, 1)}%', style: const TextStyle(fontSize: 12.5, color: AppColors.mut)),
           const SizedBox(width: 10),
-          Text('${usd(p.px)} · ', style: const TextStyle(fontSize: 11.5, color: AppColors.mut)),
-          Text('${pct(p.ch, 2)} hoy', style: TextStyle(fontSize: 11.5, color: colorDe(p.ch), fontWeight: FontWeight.w700)),
+          Text('${usd(p.px)} · ', style: const TextStyle(fontSize: 12.5, color: AppColors.mut)),
+          Text('${pct(p.ch, 2)} hoy', style: TextStyle(fontSize: 12.5, color: colorDe(p.ch), fontWeight: FontWeight.w700)),
         ]),
       ]);
 }
@@ -1369,7 +1369,7 @@ class _EventosCarteraState extends State<EventosCartera> {
               const SizedBox(width: 10),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${e.$2} · ${e.$3}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                if (e.$4.isNotEmpty) Text(e.$4, style: const TextStyle(fontSize: 11.5, color: AppColors.mut)),
+                if (e.$4.isNotEmpty) Text(e.$4, style: const TextStyle(fontSize: 12.5, color: AppColors.mut)),
               ])),
             ])),
             const Align(alignment: Alignment.centerRight, child: Nota('Resultados: Finnhub · Dividendos: historial de Yahoo Finance ([E] = fecha estimada)')),

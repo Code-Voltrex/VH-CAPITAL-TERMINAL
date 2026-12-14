@@ -124,7 +124,7 @@ class Etiqueta extends StatelessWidget {
       // Texto en negrita.
       child: Text(texto,
           style: TextStyle(
-              color: c[1], fontSize: 11.5, fontWeight: FontWeight.w700)),
+              color: c[1], fontSize: 12.5, fontWeight: FontWeight.w700)),
     );
   }
 }
@@ -225,7 +225,7 @@ class Dato extends StatelessWidget {
         children: [
           // Etiqueta apagada.
           Text(etiqueta,
-              style: const TextStyle(color: AppColors.mut, fontSize: 12)),
+              style: const TextStyle(color: AppColors.mut, fontSize: 13)),
           // Valor en negrita.
           Text(valor,
               style: TextStyle(

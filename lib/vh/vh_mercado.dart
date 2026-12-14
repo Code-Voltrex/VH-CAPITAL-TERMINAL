@@ -247,9 +247,9 @@ class _VhMercadoState extends State<VhMercado> {
           Row(children: [
             if (sub != null) ...[LogoActivo(sym, tam: 22), const SizedBox(width: 6)],
             Expanded(child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
-            Text(pct(ch, 2), style: TextStyle(color: colorDe(ch), fontSize: 12, fontWeight: FontWeight.w700)),
+            Text(pct(ch, 2), style: TextStyle(color: colorDe(ch), fontSize: 13, fontWeight: FontWeight.w700)),
           ]),
-          if (sub != null) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 11)),
+          if (sub != null) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 13)),
           Text(s == null ? '—' : nf(s.precio, dec), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
           if (s != null) Spark(s.c, color: (ch ?? 0) >= 0 ? AppColors.up : AppColors.down, alto: 26),
         ]),
@@ -269,9 +269,9 @@ class _VhMercadoState extends State<VhMercado> {
               LogoActivo(p.tk, tam: 22),
               const SizedBox(width: 6),
               Expanded(child: Text(p.tk, style: TextStyle(color: p.color, fontSize: 14, fontWeight: FontWeight.w800))),
-              Text(pct(p.ch, 2), style: TextStyle(color: colorDe(p.ch), fontSize: 12, fontWeight: FontWeight.w700)),
+              Text(pct(p.ch, 2), style: TextStyle(color: colorDe(p.ch), fontSize: 13, fontWeight: FontWeight.w700)),
             ]),
-            Text(p.e, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 11)),
+            Text(p.e, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 13)),
             Text(usd(p.px), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             Spark(p.spark.length > 22 ? p.spark.sublist(p.spark.length - 22) : p.spark, color: p.color, alto: 26),
           ]),
@@ -379,6 +379,8 @@ class _VhAnalisisState extends State<VhAnalisis> {
     _cargar();
     _reloj = Timer.periodic(const Duration(seconds: 30), (_) => _cargar(silencioso: true));
     WatchlistService.list().then((l) { if (mounted) setState(() => _sigo = l.any((w) => w.ticker == widget.sym.toUpperCase())); }).catchError((_) {});
+    // Queda anotado que se abrió: así entra a la actualización diaria de analistas y estadísticas.
+    if (widget.m?.demo != true) AiService.logEvent('analisis', ticker: widget.sym.toUpperCase());
   }
 
   @override
@@ -431,19 +433,22 @@ class _VhAnalisisState extends State<VhAnalisis> {
 
   // Bloques de analistas y estadísticas clave (si hay datos de Finnhub).
   List<Widget> _fundamentos(String sym, Serie s) {
-    final f = Fund.de(sym);
-    if (f == null) return const [];
+    final f = Fund.de(sym) ?? const <String, dynamic>{};
+    final esAccion = s.tipo == 'EQUITY' || s.tipo.isEmpty;
     final a = f['analistas'] as Map?, me = f['metricas'] as Map?, pe = f['perfil'] as Map?, r = f['resultados'] as Map?;
     String num(Object? x, [int d = 2]) => toD(x) == null ? '—' : nf(toD(x), d);
     String porc(Object? x) => toD(x) == null ? '—' : '${nf(toD(x), 1)}%';
     final cap = toD(pe?['cap_musd']);
+    // Mensaje cuando falta un bloque: siempre se explica por qué (nunca se oculta la sección).
+    final pendiente = esAccion
+        ? 'Aún no hay datos de $sym. Se agregan en la próxima actualización diaria (19:10, hora de Chile), porque lo acabas de consultar.'
+        : 'No aplica a este tipo de activo (${s.tipo == 'ETF' ? 'ETF' : s.tipo == 'CRYPTOCURRENCY' ? 'cripto' : s.tipo == 'INDEX' ? 'índice' : s.tipo}).';
     return [
-      if (a != null) ...[
-        const Titulo('Recomendación de analistas'),
-        Panel(child: MedidorAnalistas(Map<String, dynamic>.from(a))),
-      ],
-      if (me != null || pe != null) ...[
+      const Titulo('Recomendación de analistas'),
+      Panel(child: a != null ? MedidorAnalistas(Map<String, dynamic>.from(a)) : Nota(f.isEmpty ? pendiente : esAccion ? 'Sin cobertura de analistas para $sym.' : pendiente)),
+      ...[
         const Titulo('Estadísticas clave'),
+        if (me == null && pe == null) Panel(child: Nota(pendiente)) else
         Panel(child: Grilla([
           Dato('Capitalización', cap == null ? '—' : cap >= 1e6 ? 'US\$${nf(cap / 1e6, 2)} B' : 'US\$${nf(cap / 1e3, 1)} mil M'),
           Dato('P/E (12 meses)', num(me?['pe'], 1)),
@@ -458,7 +463,7 @@ class _VhAnalisisState extends State<VhAnalisis> {
           Dato('Próximos resultados', r?['fecha'] == null ? '—' : '${'${r!['fecha']}'.split('-').reversed.join('-')}${r['hora'] == 'bmo' ? ' (antes de abrir)' : r['hora'] == 'amc' ? ' (tras el cierre)' : ''}'),
           Dato('Actualizado', '${f['actualizado'] ?? ''}'.split('T').first.split('-').reversed.join('-')),
         ])),
-        const Nota('Fuente: Finnhub (se actualiza cada día hábil desde GitHub).'),
+        if (me != null || pe != null) const Nota('Fuente: Finnhub (se actualiza cada día hábil desde GitHub).'),
       ],
     ];
   }
@@ -576,10 +581,10 @@ class _VhAnalisisState extends State<VhAnalisis> {
                     'En el año': i['rytd'], '1 año': i['r1a'], '5 años': _ret(_l, 1826),
                   }),
                   // Precio objetivo V.H. (valor esperado del DCF del método).
-                  if (_veDe(m, sym) != null) ...[
-                    const Titulo('Precio objetivo V.H.'),
-                    Panel(child: PrecioObjetivoVH(s.precio, _veDe(m, sym)!)),
-                  ],
+                  const Titulo('Precio objetivo V.H.'),
+                  Panel(child: _veDe(m, sym) != null
+                      ? PrecioObjetivoVH(s.precio, _veDe(m, sym)!)
+                      : Nota('$sym no tiene valor esperado del método: solo los activos del ranking V.H. Capital tienen su DCF. Mientras tanto, guíate por analistas, estadísticas e indicadores.')),
                   // Analistas y estadísticas (Finnhub, desde GitHub).
                   ..._fundamentos(sym, s),
                   // Indicadores técnicos.
@@ -609,8 +614,9 @@ class _VhAnalisisState extends State<VhAnalisis> {
                     ])),
                   ],
                   // V.H. Capital: ranking.
+                  const Titulo('Ranking V.H. Capital'),
+                  if (rk.isEmpty) Panel(child: Nota('$sym no está entre los ${m?.lista('ranking').length ?? 0} activos analizados del ranking${m?.d?['corte_rk'] == null ? '' : ' del ${m!.d!['corte_rk']}'}.')),
                   if (rk.isNotEmpty) ...[
-                    const Titulo('Ranking V.H. Capital'),
                     Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
                         if (rk.first['ver'] != null) Etiqueta('${rk.first['ver']}', tono: tonoVeredicto('${rk.first['ver']}')),
@@ -639,10 +645,10 @@ class _VhAnalisisState extends State<VhAnalisis> {
                   ])),
                   const SizedBox(height: 12),
                   // Dividendos.
-                  if ((_l?.div ?? []).isNotEmpty) ...[
-                    const Titulo('Dividendos'),
-                    Panel(child: _dividendos(_l!, s.precio)),
-                  ],
+                  const Titulo('Dividendos'),
+                  Panel(child: (_l?.div ?? []).isNotEmpty
+                      ? _dividendos(_l!, s.precio)
+                      : Nota(_l == null ? 'Cargando el historial de dividendos…' : '$sym no pagó dividendos en los últimos 5 años.')),
                   // Noticias.
                   const Titulo('Noticias'),
                   ListaNoticias([sym], max: 6),
@@ -659,7 +665,7 @@ class _Ley extends StatelessWidget {
   const _Ley(this.c, this.t);
   @override
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 14, height: 3, color: c), const SizedBox(width: 5), Text(t, style: const TextStyle(fontSize: 12, color: AppColors.mut))]);
+        Container(width: 14, height: 3, color: c), const SizedBox(width: 5), Text(t, style: const TextStyle(fontSize: 13, color: AppColors.mut))]);
 }
 
 
@@ -669,10 +675,219 @@ class _Indicador extends StatelessWidget {
   const _Indicador(this.t, this.v, this.lectura, {this.color, this.extra});
   @override
   Widget build(BuildContext context) => Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(t, style: const TextStyle(fontSize: 12, color: AppColors.mut)),
+        Text(t, style: const TextStyle(fontSize: 13, color: AppColors.mut)),
         const SizedBox(height: 2),
         Text(v, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        if (lectura.isNotEmpty) Text(lectura, style: TextStyle(fontSize: 12, color: color ?? AppColors.mut, fontWeight: color == null ? FontWeight.w400 : FontWeight.w600)),
+        if (lectura.isNotEmpty) Text(lectura, style: TextStyle(fontSize: 13, color: color ?? AppColors.mut, fontWeight: color == null ? FontWeight.w400 : FontWeight.w600)),
         if (extra != null) Padding(padding: const EdgeInsets.only(top: 8), child: extra!),
       ]));
+}
+
+// ═════════════════════════ MERCADO DENTRO DE INICIO ═════════════════════════
+// Piezas sueltas para que buscar y analizar un activo esté en el Inicio (no en una pestaña aparte).
+
+/// Abre el análisis de un activo (y lo anota para las tendencias y la actualización diaria).
+Future<void> abrirActivo(BuildContext context, VhModelo m, String sym) =>
+    Navigator.push(context, MaterialPageRoute(builder: (_) => VhAnalisis(sym, m: m)));
+
+/// Tarjeta compacta de un activo: nombre, variación, precio y mini gráfico.
+Widget tarjetaActivo(BuildContext context, VhModelo m, String titulo, String sym, Serie? s, {int dec = 2, String? sub, bool logo = true}) {
+  final ch = s?.cambioDia;
+  return InkWell(
+    onTap: () => abrirActivo(context, m, sym),
+    borderRadius: BorderRadius.circular(14),
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+      decoration: BoxDecoration(color: const Color(0xFF10151F), border: Border.all(color: const Color(0xFF1E2736)), borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          if (logo) ...[LogoActivo(sym, tam: 22), const SizedBox(width: 6)],
+          Expanded(child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: logo ? Colores.de(sym) : null))),
+          Text(pct(ch, 2), style: TextStyle(color: colorDe(ch), fontSize: 13, fontWeight: FontWeight.w700)),
+        ]),
+        if (sub != null) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.mut, fontSize: 12.5)),
+        Text(s == null ? '—' : nf(s.precio, dec), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+        if (s != null) Spark(s.c, color: (ch ?? 0) >= 0 ? AppColors.up : AppColors.down, alto: 26),
+      ]),
+    ),
+  );
+}
+
+/// Grilla responsiva de tarjetas (2 en teléfono, 3–4 en pantallas anchas).
+Widget grillaActivos(List<Widget> hijos) => LayoutBuilder(builder: (c, k) {
+      final cols = k.maxWidth > 900 ? 4 : k.maxWidth > 560 ? 3 : 2;
+      final w = (k.maxWidth - (cols - 1) * 8) / cols;
+      return Wrap(spacing: 8, runSpacing: 8, children: hijos.map((h) => SizedBox(width: w, child: h)).toList());
+    });
+
+/// Buscador de acciones, ETF y cripto: escribe y toca para analizar.
+class BuscadorActivos extends StatefulWidget {
+  final VhModelo m;
+  const BuscadorActivos(this.m, {super.key});
+  @override
+  State<BuscadorActivos> createState() => _BuscadorActivosState();
+}
+
+class _BuscadorActivosState extends State<BuscadorActivos> {
+  final _q = TextEditingController();
+  Timer? _espera;
+  List<Map<String, String>> _res = [];
+  bool _buscando = false;
+  @override
+  void dispose() { _espera?.cancel(); _q.dispose(); super.dispose(); }
+
+  void _buscar(String q) {
+    _espera?.cancel();
+    if (q.trim().isEmpty) { setState(() { _res = []; _buscando = false; }); return; }
+    setState(() => _buscando = true);
+    _espera = Timer(const Duration(milliseconds: 350), () async {
+      final r = await Mercado.buscar(q);
+      if (mounted && _q.text == q) setState(() { _res = r; _buscando = false; });
+    });
+  }
+
+  void _abrir(String sym) {
+    if (!widget.m.demo) AiService.logEvent('busqueda', ticker: sym);
+    _q.clear(); setState(() => _res = []);
+    abrirActivo(context, widget.m, sym);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TextField(
+          controller: _q,
+          onChanged: _buscar,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (v) { if (_res.isNotEmpty) { _abrir(_res.first['sym']!); } else if (v.trim().isNotEmpty) { _abrir(v.trim().toUpperCase()); } },
+          decoration: InputDecoration(
+            hintText: 'Busca y analiza: acción, ETF o cripto (ej. MSFT, Nvidia, Bitcoin)',
+            prefixIcon: const Icon(Icons.search),
+            filled: true, fillColor: const Color(0xFF10151F),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFF1E2736))),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFF1E2736))),
+            suffixIcon: _q.text.isEmpty ? null : IconButton(icon: const Icon(Icons.close), onPressed: () { _q.clear(); _buscar(''); }),
+          ),
+        ),
+        if (_buscando) const Padding(padding: EdgeInsets.only(top: 4), child: LinearProgressIndicator(minHeight: 2)),
+        if (_res.isNotEmpty) Panel(child: Column(children: _res.map((r) => ListTile(
+              dense: true, contentPadding: EdgeInsets.zero,
+              leading: LogoActivo(r['sym']!, tam: 30),
+              title: Text.rich(TextSpan(children: [
+                TextSpan(text: r['sym'], style: const TextStyle(fontWeight: FontWeight.w800)),
+                TextSpan(text: '  ${r['nombre']}', style: const TextStyle(color: AppColors.mut)),
+              ]), maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: Etiqueta('${r['tipo']} · ${r['bolsa']}'),
+              onTap: () => _abrir(r['sym']!),
+            )).toList())),
+        if (_q.text.isNotEmpty && !_buscando && _res.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Nota('Sin resultados. Prueba con el ticker exacto (ej. TRMD) y presiona Enter.')),
+      ]);
+}
+
+/// Tu lista de seguimiento (☆), con precio y mini gráfico; se actualiza cada 30 segundos.
+class SeguimientoTarjetas extends StatefulWidget {
+  final VhModelo m;
+  const SeguimientoTarjetas(this.m, {super.key});
+  @override
+  State<SeguimientoTarjetas> createState() => _SeguimientoTarjetasState();
+}
+
+class _SeguimientoTarjetasState extends State<SeguimientoTarjetas> {
+  final Map<String, Serie?> _s = {};
+  List<String>? _lista;
+  Timer? _reloj;
+  @override
+  void initState() { super.initState(); _cargar(); _reloj = Timer.periodic(const Duration(seconds: 30), (_) => _cargar()); }
+  @override
+  void dispose() { _reloj?.cancel(); super.dispose(); }
+  Future<void> _cargar() async {
+    try { _lista = (await WatchlistService.list()).map((w) => w.ticker).toList(); } catch (_) { _lista ??= []; }
+    await Future.wait([for (final tk in _lista!) Mercado.serie(tk, rango: '1mo', intervalo: '1d').then((s) => _s[tk] = s)]);
+    if (mounted) setState(() {});
+  }
+  @override
+  Widget build(BuildContext context) {
+    final l = _lista;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        const Expanded(child: Titulo('Tu lista de seguimiento')),
+        if (l != null && l.isNotEmpty) Nota('${l.length} activo${l.length == 1 ? '' : 's'}'),
+      ]),
+      if (l == null) const Panel(child: LinearProgressIndicator(minHeight: 2)),
+      if (l != null && l.isEmpty) const Panel(child: Row(children: [
+        Icon(Icons.star_border, color: AppColors.warn),
+        SizedBox(width: 10),
+        Expanded(child: Text('Aún no sigues ningún activo. Búscalo arriba, ábrelo y toca ☆: aparecerá aquí con su precio en vivo.', style: TextStyle(fontSize: 13.5))),
+      ])),
+      if (l != null && l.isNotEmpty) grillaActivos([for (final tk in l) tarjetaActivo(context, widget.m, tk, tk, _s[tk], sub: _s[tk]?.nombre)]),
+    ]);
+  }
+}
+
+/// Mercado de hoy: índices, dólar, tasas, materias primas y cripto.
+class MercadoHoyTarjetas extends StatefulWidget {
+  final VhModelo m;
+  const MercadoHoyTarjetas(this.m, {super.key});
+  @override
+  State<MercadoHoyTarjetas> createState() => _MercadoHoyTarjetasState();
+}
+
+class _MercadoHoyTarjetasState extends State<MercadoHoyTarjetas> {
+  final Map<String, Serie?> _s = {};
+  DateTime? _hora;
+  Timer? _reloj;
+  @override
+  void initState() { super.initState(); _cargar(); _reloj = Timer.periodic(const Duration(seconds: 60), (_) => _cargar()); }
+  @override
+  void dispose() { _reloj?.cancel(); super.dispose(); }
+  Future<void> _cargar() async {
+    await Future.wait([for (final x in _mercadoHoy) Mercado.serie(x.$2, rango: '1mo', intervalo: '1d').then((s) => _s[x.$2] = s)]);
+    if (mounted) setState(() => _hora = DateTime.now());
+  }
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Expanded(child: Titulo('Mercado hoy')),
+          Nota(_hora == null ? 'cargando…' : 'Yahoo Finance · ${_hora!.hour.toString().padLeft(2, '0')}:${_hora!.minute.toString().padLeft(2, '0')}'),
+        ]),
+        grillaActivos([for (final x in _mercadoHoy) tarjetaActivo(context, widget.m, x.$1, x.$2, _s[x.$2], dec: x.$3, logo: false)]),
+      ]);
+}
+
+/// Pestaña «Noticias»: de tus posiciones, de tu seguimiento y del mercado general.
+class VhNoticias extends StatefulWidget {
+  final VhModelo m;
+  const VhNoticias(this.m, {super.key});
+  @override
+  State<VhNoticias> createState() => _VhNoticiasState();
+}
+
+class _VhNoticiasState extends State<VhNoticias> {
+  List<String> _seg = [];
+  int _filtro = 0;
+  @override
+  void initState() {
+    super.initState();
+    WatchlistService.list().then((l) { if (mounted) setState(() => _seg = l.map((w) => w.ticker).toList()); }).catchError((_) {});
+  }
+  @override
+  Widget build(BuildContext context) {
+    final pos = ([...widget.m.pos]..sort((a, b) => b.valor.compareTo(a.valor))).map((p) => p.tk).toList();
+    final grupos = <(String, List<String>)>[
+      if (pos.isNotEmpty) ('Tus posiciones', pos.take(8).toList()),
+      if (_seg.isNotEmpty) ('Tu seguimiento', _seg.take(8).toList()),
+      ('Mercado general', const ['SPY', 'QQQ', 'DIA']),
+    ];
+    final f = _filtro.clamp(0, grupos.length - 1);
+    return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: ListView(padding: const EdgeInsets.fromLTRB(14, 12, 14, 90), children: [
+      const Titulo('Noticias'),
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        for (var k = 0; k < grupos.length; k++)
+          ChoiceChip(label: Text(grupos[k].$1), selected: f == k, onSelected: (_) => setState(() => _filtro = k)),
+      ]),
+      const SizedBox(height: 8),
+      ListaNoticias(grupos[f].$2, key: ValueKey(grupos[f].$1), max: 20),
+      const SizedBox(height: 8),
+      const Nota('Fuente: Yahoo Finance. Toca una noticia para abrirla.'),
+    ])));
+  }
 }

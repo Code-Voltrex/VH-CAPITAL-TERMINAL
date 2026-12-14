@@ -14,7 +14,7 @@ class AppColors {
   // Texto claro por defecto.
   static const txt = Color(0xFFE6EAF2);
   // Texto secundario (apagado).
-  static const mut = Color(0xFF9FB3C8);
+  static const mut = Color(0xFFBCCADB);
   // Verde de acento (alcista).
   static const accent = Color(0xFF3FB950);
   // Verde para valores que suben.

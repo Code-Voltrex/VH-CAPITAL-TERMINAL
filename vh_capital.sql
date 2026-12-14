@@ -1231,7 +1231,9 @@ begin
         select upper(ticker) t from public.holdings where cantidad > 0
         union select upper(ticker) from public.watchlist
         union select upper(ticker) from public.vh_ops_app where not registrada
-        union select upper(x->>'tk') from public.vh_snapshot s, jsonb_array_elements(s.data->'posiciones') x where s.id = 1) z where t is not null), '[]'::jsonb),
+        union select upper(x->>'tk') from public.vh_snapshot s, jsonb_array_elements(s.data->'posiciones') x where s.id = 1
+        -- Activos que alguien abrió o buscó en los últimos 30 días: así su análisis queda completo al día siguiente.
+        union select upper(ticker) from public.ia_events where evento in ('analisis', 'busqueda') and ticker is not null and creado_en > now() - interval '30 days') z where t is not null), '[]'::jsonb),
     'guardados', coalesce((select jsonb_object_agg(ticker, jsonb_build_object('perfil', perfil is not null, 'metricas', metricas is not null, 'fecha', actualizado)) from public.vh_fundamentos), '{}'::jsonb));
 end; $$;
 

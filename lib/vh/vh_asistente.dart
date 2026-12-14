@@ -236,7 +236,7 @@ class _VhAsistenteState extends State<VhAsistente> {
         if (m.fuentes.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: [
               for (final f in m.fuentes) Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(color: AppColors.head, borderRadius: BorderRadius.circular(8)),
-                  child: Text(f, style: const TextStyle(fontSize: 11, color: AppColors.mut))),
+                  child: Text(f, style: const TextStyle(fontSize: 13, color: AppColors.mut))),
             ])),
         if (!m.error) Row(children: [
           const Spacer(),
