@@ -19,6 +19,8 @@ import 'vh_mercado.dart';
 import 'vh_visual.dart';
 // Importar la cartera desde los archivos del bróker.
 import 'vh_importar.dart';
+import 'vh_ayuda.dart';
+import 'vh_asistente.dart';
 
 // Abre un enlace en el navegador del sistema.
 Future<void> _abrir(String url) async {
@@ -157,6 +159,18 @@ class _VhInicioState extends State<VhInicio> {
       // ── Buscar y analizar cualquier activo (el mercado vive en el Inicio) ──
       BuscadorActivos(m),
       const SizedBox(height: 10),
+      // ── Atajos: lo más usado a un toque ──
+      AtajosRapidos([
+        (Icons.add_shopping_cart, 'Registrar compra', () => dialogoOperacion(context, m, true)),
+        (Icons.upload_file, 'Importar', () => BotonImportar(m).abrir(context)),
+        (Icons.savings_outlined, 'Aporte del mes', () => widget.ir(2)),
+        (Icons.auto_awesome, 'Preguntar al Motor', () => abrirAsistente(context, m)),
+        (Icons.manage_search, 'Ver ranking', () => widget.ir(4)),
+        (Icons.warning_amber_outlined, 'Mis gatillos', () => widget.ir(3)),
+        (Icons.newspaper_outlined, 'Noticias', () => widget.ir(6)),
+        (Icons.help_outline, 'Guía de la app', () => mostrarGuia(context, forzar: true)),
+      ]),
+      const SizedBox(height: 10),
       // ── Cartera: valor, ganancia y gráfico valor vs invertido ──
       if (m.pos.isEmpty && !m.admin) BotonImportar(m, grande: true),
       if (m.pos.isNotEmpty) CabeceraCartera(m),
@@ -164,10 +178,14 @@ class _VhInicioState extends State<VhInicio> {
       // ── Lista de seguimiento: de lo primero que se ve ──
       SeguimientoTarjetas(m),
       Grilla([
-        Panel(child: Dato('Posiciones', '${m.pos.length} de ${toD(m.d?['max_pos'])?.toInt() ?? 10}')),
+        InkWell(borderRadius: BorderRadius.circular(16), onTap: () => widget.ir(1), child: Panel(child: Dato('Posiciones', '${m.pos.length} de ${toD(m.d?['max_pos'])?.toInt() ?? 10}'))),
         if (m.admin) Panel(child: Dato('Efectivo [E] · confírmalo con la Billetera', m.din(m.efectivo))),
         if (m.pos.any((p) => (p.s('factor') ?? '').isNotEmpty)) Panel(child: Dato('Motor de IA (referencia 70%)', '${nf(ia * 100, 0)}%', color: ia > .7 ? AppColors.warn : null)),
-        Panel(child: Dato('Mejor hoy', m.pos.isEmpty ? '—' : () { final x = [...m.pos]..sort((a, b) => (b.ch ?? 0).compareTo(a.ch ?? 0)); return '${x.first.tk} ${pct(x.first.ch, 2)}'; }())),
+        if (m.pos.isNotEmpty) Builder(builder: (_) {
+          final x = [...m.pos]..sort((a, b) => (b.ch ?? 0).compareTo(a.ch ?? 0));
+          return InkWell(borderRadius: BorderRadius.circular(16), onTap: () => abrirAnalisis(context, m, x.first.tk),
+              child: Panel(child: Dato('Mejor hoy', '${x.first.tk} ${pct(x.first.ch, 2)}', color: colorDe(x.first.ch))));
+        }),
       ]),
       // ── Tu cartera: mapa o tabla ──
       if (m.pos.isNotEmpty) VistaCartera(m, abrir: (tk) => abrirAnalisis(context, m, tk),
@@ -302,7 +320,7 @@ class VhCartera extends StatelessWidget {
           GraficoPrecio(t: fs.length == p.spark.length ? fs : null, c: p.spark, ref: p.costo, alto: 150),
           const SizedBox(height: 8),
           Grilla([
-            Dato('Acciones · costo', '${p.acc.toInt()} a ${usd(p.costo)}${p.acc % 2 != 0 ? ' · par a medias' : ''}'),
+            Dato('Acciones · costo', '${nf(p.acc, p.acc % 1 == 0 ? 0 : 4)} a ${usd(p.costo)}${m.admin && p.acc % 2 != 0 ? ' · par a medias' : ''}'),
             Dato('Valor · peso', '${m.din(p.valor)} · ${nf(m.valor == 0 ? 0 : p.valor / m.valor * 100, 1)}%'),
             Dato('Ganancia', '${m.din(p.pnl)} (${pct(p.pnlPct)})', color: colorDe(p.pnl)),
             Dato('Valor esperado DCF', '${usd(p.ve)} · ${p.s('ve_fecha') ?? 'sin DCF'}'),

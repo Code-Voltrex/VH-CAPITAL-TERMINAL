@@ -1,6 +1,7 @@
 // Utilidades del módulo VH Capital: formato de números, colores y widgets pequeños.
 // Material Design (Color, Widget, Container…).
 import 'package:flutter/material.dart';
+import 'vh_ayuda.dart';
 // Paleta común de la app (fondo #0B0E14).
 import '../theme.dart';
 
@@ -185,13 +186,15 @@ class Titulo extends StatelessWidget {
   const Titulo(this.texto, {super.key});
   // Dibuja el título con aire arriba.
   @override
-  Widget build(BuildContext context) => Padding(
-        // Espacio superior e inferior.
-        padding: const EdgeInsets.only(top: 20, bottom: 6, left: 2),
-        // Texto grande en negrita.
-        child: Text(texto,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
-      );
+  Widget build(BuildContext context) {
+    // Si el título tiene un término que explicar, se agrega el ícono (i).
+    final ay = ayudaDeTitulo(texto);
+    final t = Text(texto, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2));
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 6, left: 2),
+      child: ay == null ? t : Row(children: [Flexible(child: t), const SizedBox(width: 4), BotonAyuda(texto, ay)]),
+    );
+  }
 }
 
 /// Texto secundario pequeño.
@@ -216,24 +219,20 @@ class Dato extends StatelessWidget {
   final Color? color;
   // Constructor.
   const Dato(this.etiqueta, this.valor, {super.key, this.color});
-  // Dibuja etiqueta y valor.
+  // Dibuja etiqueta y valor; si el término tiene explicación, se toca para verla.
   @override
-  Widget build(BuildContext context) => Column(
-        // Alineado a la izquierda.
-        crossAxisAlignment: CrossAxisAlignment.start,
-        // Filas.
-        children: [
-          // Etiqueta apagada.
-          Text(etiqueta,
-              style: const TextStyle(color: AppColors.mut, fontSize: 13)),
-          // Valor en negrita.
-          Text(valor,
-              style: TextStyle(
-                  color: color ?? AppColors.txt,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700)),
-        ],
-      );
+  Widget build(BuildContext context) {
+    final ay = ayudaDeDato(etiqueta);
+    final col = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        Flexible(child: Text(etiqueta, style: const TextStyle(color: AppColors.mut, fontSize: 13))),
+        if (ay != null) const Padding(padding: EdgeInsets.only(left: 3), child: Icon(Icons.info_outline, size: 14, color: Color(0xFF6FB3FF))),
+      ]),
+      Text(valor, style: TextStyle(color: color ?? AppColors.txt, fontSize: 15, fontWeight: FontWeight.w700)),
+    ]);
+    if (ay == null) return col;
+    return InkWell(borderRadius: BorderRadius.circular(8), onTap: () => mostrarAyuda(context, etiqueta, ay), child: col);
+  }
 }
 
 /// Grilla de 2 columnas (4 en pantallas anchas) para «Dato».

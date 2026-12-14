@@ -251,7 +251,7 @@ class Motor {
           l.motivos.add('Descuento de ${pct(desc, 1, false)}: bajo el 20% que pide un refuerzo; se mantiene.');
         }
       }
-      if (l.pos!.acc % 2 != 0) l.motivos.add('Tienes un par a medias: el aporte va primero a cerrarlo, salvo que un gatillo esté en revisión.');
+      if (m.admin && l.pos!.acc % 2 != 0) l.motivos.add('Tienes un par a medias: el aporte va primero a cerrarlo, salvo que un gatillo esté en revisión.');
     } else {
       if ((ap ?? 0) < 1) {
         l.veredicto = (ap ?? 0) < 0.6 ? 'EVITAR' : 'VIGILAR';
@@ -392,7 +392,7 @@ class Motor {
     if (l.pos != null) {
       final p = l.pos!;
       b.writeln('\n## Tu posición');
-      b.writeln('- ${nf(p.acc, 0)} acciones a ${usd(p.costo)} → ${pct(s.precio / p.costo - 1)} (${usd(p.acc * (s.precio - p.costo), 0)})');
+      b.writeln('- ${nf(p.acc, p.acc % 1 == 0 ? 0 : 4)} acciones a ${usd(p.costo)} → ${pct(s.precio / p.costo - 1)} (${usd(p.acc * (s.precio - p.costo), 0)})');
       if (l.ve != null) b.writeln('- Precios de venta: venta 1 ${usd(l.ve! * 1.35)} (mitad) · venta 2 ${usd(l.ve! * 1.55)} (resto). No son alertas.');
       final f = m.lista('fichas').where((x) => '${x['tk']}' == s.sym).firstOrNull;
       if (f != null) b.writeln('- Tesis: ${f['tesis']}');
@@ -462,12 +462,12 @@ class Motor {
     for (final p in ps) {
       final rsi = toD(p.m['rsi']);
       final flags = <String>[
-        if (p.acc % 2 != 0) 'par a medias',
+        if (m.admin && p.acc % 2 != 0) 'par a medias',
         if (p.venta1 != null && p.px >= p.venta1!) 'en venta 1',
         if (rsi != null && rsi >= 70) 'RSI ≥ 70',
       ];
       b.writeln('- **${p.tk}** ${pct(tot == 0 ? null : p.valor / tot, 1, false)} del total · ${pct(p.pnlPct)} · hoy ${pct(p.ch, 2)} · RSI ${nf(rsi, 1)} · vol ${nf(toD(p.m['vrel']), 2)}× · ${p.ve == null ? 'sin DCF' : 'descuento ${pct(p.desc)}'}${flags.isEmpty ? '' : ' · ${flags.join(', ')}'}');
-      if (p.acc % 2 != 0) avisos.add('Cerrar el par de ${p.tk} va primero en el próximo aporte.');
+      if (m.admin && p.acc % 2 != 0) avisos.add('Cerrar el par de ${p.tk} va primero en el próximo aporte.');
       if (p.venta1 != null && p.px >= p.venta1!) avisos.add('${p.tk} está sobre su venta 1: revisa la confirmación técnica (RSI ≥ 70) y recalcula el DCF.');
     }
     // Concentración (informativa).
@@ -494,7 +494,7 @@ class Motor {
     final b = StringBuffer('## Tu aporte de este mes\n');
     b.writeln('- CLP ${nf(clp, 0)} ÷ dólar ${nf(dol, 2)} ÷ 1,0049 = **${usd(inv)} invertibles**${m.admin ? ' (+ efectivo declarado ${usd(m.efectivo, 0)} si lo sumas)' : ''}.');
     // 1) Par a medias.
-    final medias = m.pos.where((p) => p.acc % 2 != 0).toList();
+    final medias = m.pos.where((p) => m.admin && p.acc % 2 != 0).toList();
     final cand = <Lectura>[];
     // 2) Refuerzos y 3) nuevas del Top 10: se leen con el motor.
     final tks = <String>{...medias.map((p) => p.tk), ...m.pos.map((p) => p.tk), ...m.lista('top10').take(5).map((t) => '${t['tk']}')};

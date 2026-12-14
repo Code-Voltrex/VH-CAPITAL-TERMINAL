@@ -10,6 +10,7 @@ import 'vh_model.dart';
 import 'vh_util.dart';
 import 'vh_visual.dart';
 import 'vh_importar.dart';
+import 'vh_ayuda.dart';
 
 /// Pantalla de perfil.
 class VhPerfil extends StatefulWidget {
@@ -192,6 +193,9 @@ class _VhPerfilState extends State<VhPerfil> {
                   subtitle: Text(m.admin ? 'Actualiza tus depósitos con el historial de tu bróker' : 'Sube el historial de tu bróker: posiciones, costos, depósitos y dividendos'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => VhImportar(m)))),
+              ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.help_outline, color: Color(0xFF6FB3FF)),
+                  title: const Text('Ver la guía de la app'), subtitle: const Text('Qué hace cada pestaña, en 1 minuto'),
+                  trailing: const Icon(Icons.chevron_right), onTap: () => mostrarGuia(context, forzar: true)),
             ]),
             _seccion('Cuenta y seguridad', [
               ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.mail_outline), title: const Text('Correo'), subtitle: Text(m.email ?? '—')),

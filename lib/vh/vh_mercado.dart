@@ -6,6 +6,7 @@ import 'dart:math' as math;
 // Material Design.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 // HTTP.
 import 'package:http/http.dart' as http;
 // Paleta común.
@@ -23,6 +24,7 @@ import 'vh_asistente.dart';
 // Logos, colores, Top 10, analistas, noticias.
 import 'vh_visual.dart';
 import '../services/ai_service.dart';
+import 'vh_ayuda.dart';
 
 /// Serie de precios de un símbolo (Yahoo).
 class Serie {
@@ -520,7 +522,7 @@ class _VhAnalisisState extends State<VhAnalisis> {
           tooltip: _sigo ? 'Dejar de seguir' : 'Seguir',
           icon: Icon(_sigo ? Icons.star : Icons.star_border, color: _sigo ? AppColors.warn : null),
           onPressed: () async {
-            try { if (_sigo) { await WatchlistService.remove(sym); } else { await WatchlistService.add(sym); } setState(() => _sigo = !_sigo); } catch (_) {}
+            try { if (_sigo) { await WatchlistService.remove(sym); } else { await WatchlistService.add(sym); } HapticFeedback.lightImpact(); setState(() => _sigo = !_sigo); seguimientoCambio.value++; } catch (_) {}
           },
         ),
         IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _cargar),
@@ -607,7 +609,7 @@ class _VhAnalisisState extends State<VhAnalisis> {
                   if (pos.isNotEmpty) ...[
                     const Titulo('Tu posición'),
                     Panel(child: Grilla([
-                      Dato('Acciones', nf(pos.first.acc, 0)),
+                      Dato('Acciones', nf(pos.first.acc, pos.first.acc % 1 == 0 ? 0 : 4)),
                       Dato('Costo promedio', usd(pos.first.costo)),
                       Dato('Valor hoy', usd(pos.first.acc * s.precio, 0)),
                       Dato('Ganancia', pct(pos.first.costo == 0 ? null : s.precio / pos.first.costo - 1), color: colorDe(s.precio - pos.first.costo)),
@@ -674,13 +676,20 @@ class _Indicador extends StatelessWidget {
   final String t, v, lectura; final Color? color; final Widget? extra;
   const _Indicador(this.t, this.v, this.lectura, {this.color, this.extra});
   @override
-  Widget build(BuildContext context) => Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(t, style: const TextStyle(fontSize: 13, color: AppColors.mut)),
+  Widget build(BuildContext context) {
+    final ay = ayudaDeDato(t);
+    final p = Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Flexible(child: Text(t, style: const TextStyle(fontSize: 13, color: AppColors.mut))),
+          if (ay != null) const Padding(padding: EdgeInsets.only(left: 3), child: Icon(Icons.info_outline, size: 14, color: Color(0xFF6FB3FF))),
+        ]),
         const SizedBox(height: 2),
         Text(v, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
         if (lectura.isNotEmpty) Text(lectura, style: TextStyle(fontSize: 13, color: color ?? AppColors.mut, fontWeight: color == null ? FontWeight.w400 : FontWeight.w600)),
         if (extra != null) Padding(padding: const EdgeInsets.only(top: 8), child: extra!),
       ]));
+    return ay == null ? p : InkWell(borderRadius: BorderRadius.circular(16), onTap: () => mostrarAyuda(context, t, ay), child: p);
+  }
 }
 
 // ═════════════════════════ MERCADO DENTRO DE INICIO ═════════════════════════
@@ -691,10 +700,11 @@ Future<void> abrirActivo(BuildContext context, VhModelo m, String sym) =>
     Navigator.push(context, MaterialPageRoute(builder: (_) => VhAnalisis(sym, m: m)));
 
 /// Tarjeta compacta de un activo: nombre, variación, precio y mini gráfico.
-Widget tarjetaActivo(BuildContext context, VhModelo m, String titulo, String sym, Serie? s, {int dec = 2, String? sub, bool logo = true}) {
+Widget tarjetaActivo(BuildContext context, VhModelo m, String titulo, String sym, Serie? s, {int dec = 2, String? sub, bool logo = true, VoidCallback? alMantener}) {
   final ch = s?.cambioDia;
   return InkWell(
     onTap: () => abrirActivo(context, m, sym),
+    onLongPress: alMantener,
     borderRadius: BorderRadius.circular(14),
     child: Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
@@ -719,6 +729,21 @@ Widget grillaActivos(List<Widget> hijos) => LayoutBuilder(builder: (c, k) {
       final w = (k.maxWidth - (cols - 1) * 8) / cols;
       return Wrap(spacing: 8, runSpacing: 8, children: hijos.map((h) => SizedBox(width: w, child: h)).toList());
     });
+
+/// Avisa a la lista de seguimiento que cambió (se agregó o quitó un activo).
+final seguimientoCambio = ValueNotifier<int>(0);
+
+/// Agrega un activo a la lista de seguimiento y lo confirma.
+Future<void> seguir(BuildContext context, String sym) async {
+  try {
+    await WatchlistService.add(sym);
+    seguimientoCambio.value++;
+    HapticFeedback.lightImpact();
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$sym agregado a tu seguimiento')));
+  } catch (_) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo agregar $sym')));
+  }
+}
 
 /// Buscador de acciones, ETF y cripto: escribe y toca para analizar.
 class BuscadorActivos extends StatefulWidget {
@@ -776,10 +801,14 @@ class _BuscadorActivosState extends State<BuscadorActivos> {
                 TextSpan(text: r['sym'], style: const TextStyle(fontWeight: FontWeight.w800)),
                 TextSpan(text: '  ${r['nombre']}', style: const TextStyle(color: AppColors.mut)),
               ]), maxLines: 1, overflow: TextOverflow.ellipsis),
-              trailing: Etiqueta('${r['tipo']} · ${r['bolsa']}'),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                Etiqueta('${r['tipo']} · ${r['bolsa']}'),
+                IconButton(tooltip: 'Seguir', icon: const Icon(Icons.star_border, color: AppColors.warn), onPressed: () => seguir(context, r['sym']!)),
+              ]),
               onTap: () => _abrir(r['sym']!),
             )).toList())),
         if (_q.text.isNotEmpty && !_buscando && _res.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Nota('Sin resultados. Prueba con el ticker exacto (ej. TRMD) y presiona Enter.')),
+        if (_res.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 4, left: 4), child: Nota('Toca para analizar · toca la estrella para seguirlo en tu lista')),
       ]);
 }
 
@@ -796,9 +825,46 @@ class _SeguimientoTarjetasState extends State<SeguimientoTarjetas> {
   List<String>? _lista;
   Timer? _reloj;
   @override
-  void initState() { super.initState(); _cargar(); _reloj = Timer.periodic(const Duration(seconds: 30), (_) => _cargar()); }
+  void initState() { super.initState(); _cargar(); _reloj = Timer.periodic(const Duration(seconds: 30), (_) => _cargar()); seguimientoCambio.addListener(_cargar); }
   @override
-  void dispose() { _reloj?.cancel(); super.dispose(); }
+  void dispose() { _reloj?.cancel(); seguimientoCambio.removeListener(_cargar); super.dispose(); }
+
+  // Mantener presionada una tarjeta: quitarla de la lista.
+  Future<void> _quitar(String tk) async {
+    HapticFeedback.mediumImpact();
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: Text('¿Quitar $tk de tu seguimiento?'),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Quitar'))],
+    ));
+    if (ok != true) return;
+    try { await WatchlistService.remove(tk); } catch (_) {}
+    _cargar();
+  }
+
+  // Tarjeta «Agregar»: busca y agrega sin salir del Inicio.
+  Future<void> _agregar() async {
+    final q = TextEditingController();
+    List<Map<String, String>> res = [];
+    Timer? espera;
+    await showDialog(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+      title: const Text('Agregar a tu seguimiento'),
+      content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: q, autofocus: true, decoration: const InputDecoration(hintText: 'Ticker o nombre (ej. AAPL, Tesla)', prefixIcon: Icon(Icons.search)),
+            onChanged: (v) { espera?.cancel(); espera = Timer(const Duration(milliseconds: 350), () async { final r = await Mercado.buscar(v); set(() => res = r); }); }),
+        const SizedBox(height: 8),
+        for (final r in res.take(6)) ListTile(dense: true, contentPadding: EdgeInsets.zero,
+            leading: LogoActivo(r['sym']!, tam: 28),
+            title: Text(r['sym']!, style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(r['nombre'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: const Icon(Icons.add_circle_outline, color: AppColors.up),
+            onTap: () async { Navigator.pop(c); await seguir(context, r['sym']!); }),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cerrar'))],
+    )));
+    espera?.cancel();
+  }
+
   Future<void> _cargar() async {
     try { _lista = (await WatchlistService.list()).map((w) => w.ticker).toList(); } catch (_) { _lista ??= []; }
     await Future.wait([for (final tk in _lista!) Mercado.serie(tk, rango: '1mo', intervalo: '1d').then((s) => _s[tk] = s)]);
@@ -813,12 +879,29 @@ class _SeguimientoTarjetasState extends State<SeguimientoTarjetas> {
         if (l != null && l.isNotEmpty) Nota('${l.length} activo${l.length == 1 ? '' : 's'}'),
       ]),
       if (l == null) const Panel(child: LinearProgressIndicator(minHeight: 2)),
-      if (l != null && l.isEmpty) const Panel(child: Row(children: [
+      if (l != null && l.isEmpty) InkWell(borderRadius: BorderRadius.circular(16), onTap: _agregar, child: const Panel(child: Row(children: [
         Icon(Icons.star_border, color: AppColors.warn),
         SizedBox(width: 10),
-        Expanded(child: Text('Aún no sigues ningún activo. Búscalo arriba, ábrelo y toca la estrella de arriba: aparecerá aquí con su precio en vivo.', style: TextStyle(fontSize: 13.5))),
-      ])),
-      if (l != null && l.isNotEmpty) grillaActivos([for (final tk in l) tarjetaActivo(context, widget.m, tk, tk, _s[tk], sub: _s[tk]?.nombre)]),
+        Expanded(child: Text('Aún no sigues ningún activo. Toca aquí para agregar uno y verlo con su precio en vivo.', style: TextStyle(fontSize: 13.5))),
+        Icon(Icons.add_circle_outline, color: AppColors.up),
+      ]))),
+      if (l != null && l.isNotEmpty) grillaActivos([
+        for (final tk in l) tarjetaActivo(context, widget.m, tk, tk, _s[tk], sub: _s[tk]?.nombre, alMantener: () => _quitar(tk)),
+        InkWell(
+          onTap: _agregar,
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            height: 96,
+            decoration: BoxDecoration(border: Border.all(color: const Color(0xFF2F81F7), width: 1.2), borderRadius: BorderRadius.circular(14), color: const Color(0xFF2F81F7).withOpacity(0.06)),
+            child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(Icons.add, color: Color(0xFF6FB3FF)),
+              SizedBox(height: 4),
+              Text('Agregar', style: TextStyle(color: Color(0xFF6FB3FF), fontWeight: FontWeight.w700)),
+            ]),
+          ),
+        ),
+      ]),
+      if (l != null && l.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 4, left: 2), child: Nota('Toca una tarjeta para analizarla · mantén presionada para quitarla')),
     ]);
   }
 }

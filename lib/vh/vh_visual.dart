@@ -1049,9 +1049,10 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
       ]),
       const SizedBox(height: 2),
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: AnimatedSwitcher(duration: const Duration(milliseconds: 250),
-            child: Text(m.din(valor + m.efectivo, 2), key: ValueKey('${m.ocultar}${m.moneda}${valor.toStringAsFixed(0)}'),
-                style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.5))))),
+        // El valor «cuenta» hasta la cifra nueva cuando cambia (precios en vivo).
+        Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: TweenAnimationBuilder<double>(
+            tween: Tween(end: valor + m.efectivo), duration: const Duration(milliseconds: 700), curve: Curves.easeOutCubic,
+            builder: (c, v, _) => Text(m.din(v, 2), style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.5))))),
         IconButton(tooltip: m.ocultar ? 'Mostrar montos' : 'Ocultar montos', visualDensity: VisualDensity.compact, onPressed: m.alternarOcultar,
             icon: Icon(m.ocultar ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20, color: AppColors.mut)),
       ]),

@@ -17,6 +17,7 @@ import 'vh_asistente.dart';
 // Perfil, colores y avatar.
 import 'vh_perfil.dart';
 import 'vh_visual.dart';
+import 'vh_ayuda.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -58,6 +59,8 @@ class _VhShellState extends State<VhShell> {
     if (widget.modelo == null) _m.cargar().then((_) => _m.enVivo());
     // Cada 30 segundos: precios en vivo y, si hay datos nuevos en Supabase (cartera, ranking, operaciones), se recargan solos.
     _reloj = Timer.periodic(const Duration(seconds: 30), (_) { _m.enVivo(); _m.revisarCambios(); });
+    // Guía de bienvenida la primera vez que se abre la app.
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) mostrarGuia(context); });
   }
   // Libera el modelo al cerrar.
   @override
