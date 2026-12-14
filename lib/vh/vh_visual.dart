@@ -1024,7 +1024,7 @@ class _EventosCarteraState extends State<EventosCartera> {
             [if (hora.isNotEmpty) hora, if (toD(r?['eps_est']) != null) 'BPA est. ${usd(toD(r?['eps_est']))}'].join(' · ')));
       }
       // Dividendos: próxima fecha ex estimada con el intervalo habitual.
-      final s = await Mercado.serie(tk, rango: '2y', intervalo: '1mo', eventos: true);
+      final s = await Mercado.serie(tk, rango: '5y', intervalo: '1wk', eventos: true);
       final d = s?.div ?? [];
       if (d.length >= 2) {
         final gaps = [for (var i = 1; i < d.length; i++) d[i].$1.difference(d[i - 1].$1).inDays]..sort();
