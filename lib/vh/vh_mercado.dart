@@ -816,7 +816,7 @@ class _SeguimientoTarjetasState extends State<SeguimientoTarjetas> {
       if (l != null && l.isEmpty) const Panel(child: Row(children: [
         Icon(Icons.star_border, color: AppColors.warn),
         SizedBox(width: 10),
-        Expanded(child: Text('Aún no sigues ningún activo. Búscalo arriba, ábrelo y toca ☆: aparecerá aquí con su precio en vivo.', style: TextStyle(fontSize: 13.5))),
+        Expanded(child: Text('Aún no sigues ningún activo. Búscalo arriba, ábrelo y toca la estrella de arriba: aparecerá aquí con su precio en vivo.', style: TextStyle(fontSize: 13.5))),
       ])),
       if (l != null && l.isNotEmpty) grillaActivos([for (final tk in l) tarjetaActivo(context, widget.m, tk, tk, _s[tk], sub: _s[tk]?.nombre)]),
     ]);
