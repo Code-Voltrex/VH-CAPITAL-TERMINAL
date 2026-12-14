@@ -17,6 +17,8 @@ import 'vh_grafico.dart';
 import 'vh_mercado.dart';
 // Piezas visuales (logos, colores, mapa, eventos, noticias).
 import 'vh_visual.dart';
+// Importar la cartera desde los archivos de Racional.
+import 'vh_importar.dart';
 
 // Abre un enlace en el navegador del sistema.
 Future<void> _abrir(String url) async {
@@ -168,6 +170,7 @@ class _VhInicioState extends State<VhInicio> {
 
     return pagina(m, [
       // ── Cartera: valor, ganancia y gráfico valor vs invertido ──
+      if (m.pos.isEmpty && !m.admin) BotonImportar(m, grande: true),
       if (m.pos.isNotEmpty) CabeceraCartera(m),
       if (m.pos.isEmpty) const Aviso('Aún no tienes posiciones. Regístralas en la pestaña Cartera («Compra») y la app calculará todo sola.'),
       Grilla([
@@ -274,8 +277,10 @@ class VhCartera extends StatelessWidget {
         const SizedBox(width: 6),
         Expanded(child: OutlinedButton.icon(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: m.pos.isEmpty ? null : () => dialogoOperacion(context, m, false), icon: const Icon(Icons.remove, size: 18), label: const Text('Venta'))),
       ])),
+      if (m.pos.isEmpty && !m.admin) BotonImportar(m, grande: true)
+      else Padding(padding: const EdgeInsets.only(top: 6), child: Align(alignment: Alignment.centerLeft, child: BotonImportar(m))),
       const Padding(padding: EdgeInsets.only(top: 6), child: Nota('Precios y técnico en vivo (Yahoo, cada minuto). Valor esperado, gatillos y veredicto: del último análisis. Toca una posición para ver su análisis completo.')),
-      if (m.pos.isEmpty) const Aviso('Todavía no hay posiciones. Toca «Registrar compra» con el ticker, las acciones y el precio que pagaste.'),
+      if (m.pos.isEmpty) const Aviso('Todavía no hay posiciones. Importa tus archivos de Racional o toca «Compra» con el ticker, las acciones y el precio que pagaste.'),
       if (m.pos.isNotEmpty) const Titulo('Mis acciones'),
       if (m.pos.isNotEmpty) Panel(child: TablaMisAcciones(m, abrir: (tk) => abrirAnalisis(context, m, tk),
           comprar: (tk, px) => dialogoOperacion(context, m, true, tk0: tk, precio: px),

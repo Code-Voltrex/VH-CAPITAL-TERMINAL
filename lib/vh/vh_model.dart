@@ -260,6 +260,19 @@ class VhModelo extends ChangeNotifier {
     } catch (_) {
       // Sin la tabla (SQL sin correr): se muestra solo lo oficial.
     }
+    // Depósitos importados desde la app (historial de USD de Racional): reemplazan a los del paquete si llegan más lejos.
+    try {
+      final uid = c.auth.currentUser?.id;
+      final imp = uid == null ? null : await c.from('vh_importacion').select('depositos').eq('user_id', uid).maybeSingle();
+      final dep = (imp?['depositos'] as List?) ?? const [];
+      final pv = Map<String, dynamic>.from((data['previa'] as Map?) ?? {});
+      final ant = (pv['depositos'] as List?) ?? const [];
+      String ult(List l) => l.isEmpty ? '' : '${(l.last as List)[0]}';
+      if (dep.isNotEmpty && ult(dep).compareTo(ult(ant)) >= 0) {
+        pv['depositos'] = dep;
+        data['previa'] = pv;
+      }
+    } catch (_) {}
     return {'data': data, 'actualizado': fila['actualizado']};
   }
 
@@ -333,6 +346,9 @@ class VhModelo extends ChangeNotifier {
     final hs = (await c.from('holdings').select().eq('user_id', uid)) as List;
     final txs = (await c.from('transactions').select().eq('user_id', uid).order('fecha', ascending: false)) as List;
     final tes = (await c.from('vh_tesis').select().eq('user_id', uid)) as List;
+    // Lo importado de los archivos del bróker (depósitos, dividendos y caja), si lo subió.
+    Map? imp;
+    try { imp = await c.from('vh_importacion').select().eq('user_id', uid).maybeSingle(); } catch (_) {}
     // Valor esperado: el del DCF de Victor si la tiene en cartera; si no, el del ranking.
     final veV = Map<String, dynamic>.from((dp['ve'] as Map?) ?? {});
     final rk = {for (final r in ((dp['ranking'] as List?) ?? [])) (r as Map)['tk']: r};
@@ -356,6 +372,14 @@ class VhModelo extends ChangeNotifier {
       return {'f': f, 't': n < 0 ? 'VENTA' : 'COMPRA', 'd': n < 0 ? 'venta' : 'compra', 'tk': m['ticker'], 'n': n.abs(), 'p': px,
               'm': -n * px, 'inc': '', 'nota': m['nota'] ?? '', 'mes': f.length >= 10 ? f.substring(3) : ''};
     }()];
+    // Dividendos importados (netos de retención) como filas del historial.
+    for (final e in ((imp?['dividendos'] as List?) ?? const [])) {
+      final l = e as List; final f = _dmy('${l[0]}'); final v = toD(l[1]) ?? 0;
+      historial.add({'f': f, 't': 'DIVIDENDO', 'd': 'dividendo', 'tk': l.length > 2 ? l[2] : '', 'n': 0, 'p': 0, 'm': v, 'inc': '',
+          'nota': 'FinTrans (neto de retención)', 'mes': f.length >= 10 ? f.substring(3) : ''});
+    }
+    historial.sort((a, b) => (dmy('${b['f']}') ?? DateTime(2000)).compareTo(dmy('${a['f']}') ?? DateTime(2000)));
+    final depsImp = (imp?['depositos'] as List?) ?? const [];
     // Tesis y gatillos: una ficha por posición (vacía si aún no la escribe).
     final tmap = {for (final t in tes) (t as Map)['ticker']: t};
     final fichas = [for (final p in posiciones) {
@@ -368,7 +392,8 @@ class VhModelo extends ChangeNotifier {
     final hoy = '${_dd(ahora.day)}-${_dd(ahora.month)}-${ahora.year}';
     return {'data': {
       ...dp, 'hoy': hoy, 'generado': '$hoy ${_dd(ahora.hour)}:${_dd(ahora.minute)}', 'fuente_pos': 'tus operaciones registradas en la app',
-      'ult_op': historial.isNotEmpty ? historial.first['f'] : null, 'efectivo': 0, 'aporte_clp': 400000, 'dolar': usdclp ?? 1000,
+      'ult_op': historial.isNotEmpty ? historial.first['f'] : null, 'efectivo': toD(imp?['caja']) ?? 0, 'aporte_clp': 400000,
+      if (depsImp.isNotEmpty) 'previa': {'depositos': depsImp, 'fuente': 'archivos importados del bróker'}, 'dolar': usdclp ?? 1000,
       'max_pos': dp['max_pos'] ?? 10, 'posiciones': posiciones, 'fichas': fichas, 'historial': historial, 'notas': <String, dynamic>{},
     }, 'actualizado': pub?['actualizado'] ?? ahora.toIso8601String()};
   }

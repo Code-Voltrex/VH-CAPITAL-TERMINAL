@@ -1257,3 +1257,21 @@ grant execute on function public.vh_fund_subir(text, jsonb), public.vh_tickers_s
 select case when exists (select 1 from public.profiles where rol = 'admin')
             then 'listo: tu usuario es @' || (select usuario from public.profiles where rol = 'admin' limit 1)
             else 'listo: regístrate con victor.ahr.94@gmail.com y quedarás como admin (@voltrex) con la cartera visible en %' end as resultado;
+
+-- ═════════════ IMPORTACIÓN DESDE EL BRÓKER (14-12-2026) ═════════════
+-- Cada usuario sube en la app su historial de USD de Racional y sus FinTrans. Los archivos se leen en su equipo:
+-- aquí solo se guardan los números (depósitos, dividendos netos, caja y qué archivos se leyeron). Fila propia (RLS).
+create table if not exists public.vh_importacion (
+  user_id     uuid primary key references auth.users(id) on delete cascade,
+  depositos   jsonb not null default '[]'::jsonb,
+  dividendos  jsonb not null default '[]'::jsonb,
+  caja        numeric,
+  caja_fecha  date,
+  archivos    jsonb not null default '[]'::jsonb,
+  actualizado timestamptz not null default now()
+);
+alter table public.vh_importacion enable row level security;
+drop policy if exists vh_imp_propia on public.vh_importacion;
+create policy vh_imp_propia on public.vh_importacion
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on public.vh_importacion to authenticated;

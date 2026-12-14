@@ -369,7 +369,7 @@ class HistoriaCartera {
     await Future.wait(m.pos.map((p) async { final s = await Mercado.serie(p.tk, rango: '1d', intervalo: '5m'); if (s != null && s.c.isNotEmpty) ss[p] = s; }));
     if (ss.isEmpty) return null;
     final base = ss.values.reduce((a, b) => a.t.length >= b.t.length ? a : b);
-    final caja = m.admin ? m.efectivo : 0.0;
+    final caja = m.efectivo;
     var previo = caja;
     for (final e in ss.entries) { previo += e.key.acc * (e.value.previo ?? e.value.c.first); }
     final valor = <double>[];
@@ -1050,12 +1050,12 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
       const SizedBox(height: 2),
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: AnimatedSwitcher(duration: const Duration(milliseconds: 250),
-            child: Text(m.din(valor + (m.admin ? m.efectivo : 0), 2), key: ValueKey('${m.ocultar}${m.moneda}${valor.toStringAsFixed(0)}'),
+            child: Text(m.din(valor + m.efectivo, 2), key: ValueKey('${m.ocultar}${m.moneda}${valor.toStringAsFixed(0)}'),
                 style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.5))))),
         IconButton(tooltip: m.ocultar ? 'Mostrar montos' : 'Ocultar montos', visualDensity: VisualDensity.compact, onPressed: m.alternarOcultar,
             icon: Icon(m.ocultar ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20, color: AppColors.mut)),
       ]),
-      Text('Acciones ${m.din(valor)}${m.admin ? ' · caja ${m.din(m.efectivo, 2)}' : ''} · costo ${m.din(costo)}', style: const TextStyle(color: AppColors.mut, fontSize: 12)),
+      Text('Acciones ${m.din(valor)}${m.efectivo != 0 ? ' · caja ${m.din(m.efectivo, 2)}' : ''} · costo ${m.din(costo)}', style: const TextStyle(color: AppColors.mut, fontSize: 12)),
       const SizedBox(height: 10),
       FutureBuilder<HistoriaCartera?>(future: _r == '1D' ? _f1d : _f, builder: (c, s) {
         if (s.connectionState != ConnectionState.done) return const SizedBox(height: 280, child: Center(child: CircularProgressIndicator(strokeWidth: 2)));

@@ -9,6 +9,7 @@ import '../theme.dart';
 import 'vh_model.dart';
 import 'vh_util.dart';
 import 'vh_visual.dart';
+import 'vh_importar.dart';
 
 /// Pantalla de perfil.
 class VhPerfil extends StatefulWidget {
@@ -185,6 +186,13 @@ class _VhPerfilState extends State<VhPerfil> {
                   title: const Text('Ayudar a que el Motor V.H. aprenda'), subtitle: const Text('Comparte tus 👍 y búsquedas, de forma anónima')),
             ]),
             // Seguridad y sesión.
+            _seccion('Datos del bróker', [
+              ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.upload_file, color: Color(0xFF6FB3FF)),
+                  title: const Text('Importar desde Racional'),
+                  subtitle: Text(m.admin ? 'Actualiza tus depósitos con el historial de USD' : 'Historial de USD y FinTrans: posiciones, costos, depósitos y dividendos'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => VhImportar(m)))),
+            ]),
             _seccion('Cuenta y seguridad', [
               ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.mail_outline), title: const Text('Correo'), subtitle: Text(m.email ?? '—')),
               ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.lock_outline), title: const Text('Cambiar contraseña'),
