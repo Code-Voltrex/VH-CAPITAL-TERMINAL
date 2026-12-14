@@ -474,8 +474,8 @@ class Motor {
     final sl = sec.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     b.writeln('\n## Riesgo (informativo, sin topes)');
     b.writeln('- Top 2: ${pct(top2, 1, false)} · sectores: ${sl.map((e) => '${e.key} ${pct(e.value / (tot == 0 ? 1 : tot), 0, false)}').join(', ')}');
-    final n = m.lista('notas');
-    if (n.isNotEmpty) b.writeln('- Último veredicto oficial de cartera: **${n.first['ver']}** (${n.first['conf']}, ${n.first['fecha']}).');
+    final n = m.d?['notas'];
+    if (n is Map && n['ver'] != null) b.writeln('- Último veredicto oficial de cartera: **${n['ver']}** (confianza ${n['conf']}, ${n['fecha']}).');
     if (avisos.isNotEmpty) { b.writeln('\n## Lo que toca'); for (final a in avisos) { b.writeln('- $a'); } }
     b.writeln('- Revisa tus gatillos contra hechos del negocio, no contra el precio. Ante pánico: 48 horas.');
     b.writeln('\n## Contexto macro y geopolítico\n${_macro(m)}');
