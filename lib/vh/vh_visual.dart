@@ -512,7 +512,8 @@ class HistoriaCartera {
         if (ia >= 0 && ini != null) {
           final esc = (1 + ini / 100) / ind[ia];
           indice = [for (final x in ind) x * esc];
-          final va = (toD(cq['acciones']) ?? 0) + (toD(cq['caja']) ?? 0);
+          // Valor del modelo ese día (mismos precios que el resto del cálculo), para que el cuadre calce al centavo.
+          final va = valor[ia];
           final ii = indice[ia];
           // Puntos del bróker antes del registro: inicio del año y hace un año (base = cierre anterior).
           for (final (clave, base) in [
