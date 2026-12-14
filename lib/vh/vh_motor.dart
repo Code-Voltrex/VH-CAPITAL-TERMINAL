@@ -178,6 +178,9 @@ class Motor {
     return l;
   }
 
+  // Fecha dd-mm-aaaa.
+  static String _f(DateTime d) => '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
+
   static double _r(double x, int d) => double.parse(x.toStringAsFixed(d));
 
   static List<double?> _rsiSerie(List<double> c) {
@@ -357,7 +360,7 @@ class Motor {
   }
 
   static List<String> _fuentesBase(VhModelo m, List<Lectura> ls) => [
-        for (final l in ls) 'Yahoo Finance · ${l.s.sym} · ${dmy(l.s.t.last)}',
+        for (final l in ls) 'Yahoo Finance · ${l.s.sym} · ${_f(l.s.t.last)}',
         if (ls.any((l) => l.rk != null)) 'Ranking V.H. Capital · ${m.d?['corte_rk'] ?? ''}',
         if (ls.any((l) => l.aprendido != null)) 'Motor V.H. · situaciones parecidas con resultado real',
         if ((m.d?['ctx'] as Map?)?['fecha'] != null) 'Contexto macro V.H. Capital · ${(m.d!['ctx'] as Map)['fecha']}',
@@ -370,7 +373,7 @@ class Motor {
     final s = l.s, rk = l.rk;
     final b = StringBuffer();
     b.writeln('## ${s.sym} · ${s.nombre}');
-    b.writeln('Precio **${s.moneda == 'USD' ? 'US\$' : '${s.moneda} '}${nf(s.precio)}** (${pct(s.cambioDia, 2)} ${s.abierto ? 'hoy, en vivo' : 'en la última sesión'}) · ${dmy(s.t.last)}');
+    b.writeln('Precio **${s.moneda == 'USD' ? 'US\$' : '${s.moneda} '}${nf(s.precio)}** (${pct(s.cambioDia, 2)} ${s.abierto ? 'hoy, en vivo' : 'en la última sesión'}) · ${_f(s.t.last)}');
     b.writeln();
     b.writeln('**Lectura del motor hoy: ${l.veredicto}** · confianza ${l.confianza}/10');
     for (final x in l.motivos) { b.writeln('- $x'); }

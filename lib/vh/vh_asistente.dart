@@ -8,7 +8,6 @@ import '../theme.dart';
 // Módulo V.H. Capital.
 import 'vh_model.dart';
 import 'vh_motor.dart';
-import 'vh_util.dart';
 
 /// Un mensaje del chat.
 class _Msg {
