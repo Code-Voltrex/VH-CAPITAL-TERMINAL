@@ -1,4 +1,4 @@
-# Alérgico al Negativo — App Flutter (Android · iOS/Apple · Web)
+# V.H. Capital — App Flutter (Android · iOS/Apple · Web)
 
 Migración del terminal a **Flutter**: un solo código base para **Android**,
 **iOS (Apple)** y **Web**. Arquitectura del diagrama: **Front (Flutter) →
@@ -33,7 +33,7 @@ cruzada de fuentes y el Número de Graham.
 ## Puesta en marcha
 
 ```bash
-cd alergico_al_negativo
+cd vh_capital
 # Genera las carpetas nativas (no borra lib/): android/, ios/, web/
 flutter create .
 # Descarga dependencias
@@ -45,7 +45,7 @@ Copia `.env.example` a `.env` y rellena (solo valores públicos):
 ```
 SUPABASE_URL=https://TU-PROYECTO.supabase.co
 SUPABASE_ANON_KEY=TU_ANON_KEY
-MARKET_PROXY_BASE=https://alergico-al-negativo.vercel.app/api/market
+MARKET_PROXY_BASE=
 ```
 - Supabase: Project Settings → API (usa la **anon** key; nunca la `service_role`).
 - `MARKET_PROXY_BASE`: tu proxy de Vercel **o** la Supabase Edge Function
@@ -96,7 +96,7 @@ git init
 git add .
 git commit -m "App Flutter: Android, iOS y Web (proxy + Supabase)"
 git branch -M main
-git remote add origin https://github.com/TU_USUARIO/alergico-flutter.git
+git remote add origin https://github.com/Code-Voltrex/VH-CAPITAL-TERMINAL.git
 git push -u origin main
 ```
 > El `.env` se **incluye** en el repo (es un asset que la app necesita para

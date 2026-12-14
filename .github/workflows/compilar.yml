@@ -26,7 +26,7 @@ jobs:
         with: { channel: stable, cache: true }
       - name: Generar la carpeta de Android
         run: |
-          flutter create --platforms=android --org cl.vhcapital --project-name alergico_al_negativo .
+          flutter create --platforms=android --org cl.vhcapital --project-name vh_capital .
           rm -rf test
       - name: Nombre, permisos y enlaces de la app
         run: |
@@ -66,14 +66,14 @@ jobs:
         shell: pwsh
         run: |
           flutter --version
-          flutter create --platforms=windows --org cl.vhcapital --project-name alergico_al_negativo .
+          flutter create --platforms=windows --org cl.vhcapital --project-name vh_capital .
           Remove-Item -Recurse -Force test -ErrorAction SilentlyContinue
       - name: Nombre de la ventana y del programa
         shell: pwsh
         run: |
-          (Get-Content windows/CMakeLists.txt) -replace 'set\(BINARY_NAME "alergico_al_negativo"\)', 'set(BINARY_NAME "VHCapital")' | Set-Content windows/CMakeLists.txt
-          (Get-Content windows/runner/main.cpp) -replace 'L"alergico_al_negativo"', 'L"V.H. Capital"' | Set-Content windows/runner/main.cpp
-          (Get-Content windows/runner/Runner.rc) -replace '"alergico_al_negativo"', '"V.H. Capital"' | Set-Content windows/runner/Runner.rc
+          (Get-Content windows/CMakeLists.txt) -replace 'set\(BINARY_NAME "vh_capital"\)', 'set(BINARY_NAME "VHCapital")' | Set-Content windows/CMakeLists.txt
+          (Get-Content windows/runner/main.cpp) -replace 'L"vh_capital"', 'L"V.H. Capital"' | Set-Content windows/runner/main.cpp
+          (Get-Content windows/runner/Runner.rc) -replace '"vh_capital"', '"V.H. Capital"' | Set-Content windows/runner/Runner.rc
       - run: flutter pub get
       - name: Ícono VH Capital
         shell: pwsh
@@ -100,7 +100,7 @@ jobs:
         with: { channel: stable, cache: true }
       - name: Compilar vista de prueba
         run: |
-          flutter create --platforms=web --org cl.vhcapital --project-name alergico_al_negativo .
+          flutter create --platforms=web --org cl.vhcapital --project-name vh_capital .
           rm -rf test
           cp "datos/app vh datos.json" assets/demo.json
           sed -i 's#    - assets/vh_logo.png#&\n    - assets/demo.json#' pubspec.yaml

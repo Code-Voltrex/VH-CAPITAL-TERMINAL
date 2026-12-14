@@ -26,16 +26,16 @@ Future<void> main() async {
     anonKey: Config.supabaseAnonKey,
   );
   // Arranca la app montando el widget raíz.
-  runApp(const AlergicoApp());
+  runApp(const VhCapitalApp());
 }
 
 /// Acceso global al cliente de Supabase ya inicializado.
 final supabase = Supabase.instance.client;
 
 /// Widget raíz de la aplicación (configura tema, título y pantalla inicial).
-class AlergicoApp extends StatelessWidget {
+class VhCapitalApp extends StatelessWidget {
   // Constructor constante (buena práctica de rendimiento en Flutter).
-  const AlergicoApp({super.key});
+  const VhCapitalApp({super.key});
 
   // Construye el árbol de widgets de la app.
   @override

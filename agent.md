@@ -9,7 +9,7 @@ de tocar código.
 ## 1. Qué es el proyecto
 
 App **Flutter** (un solo código base) que corre en **Android, iOS/Apple y Web**.
-Es la migración del "Terminal Alérgico al Negativo": un terminal financiero para
+Es la app V.H. Capital: un terminal financiero para
 un inversor retail con horizonte de 20 años.
 
 ## 2. Arquitectura (según el diagrama del dueño)

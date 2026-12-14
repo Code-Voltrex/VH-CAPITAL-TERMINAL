@@ -1,6 +1,6 @@
 # VH Capital Terminal
 
-App de **VH Capital · Víctor Henríquez** que une el seguimiento de la cartera VH Capital con la Terminal Alérgico al Negativo.
+App de **V.H. Capital · Víctor Henríquez**: cartera, mercado, análisis y Motor V.H. (IA propia), para Android y Windows.
 Flutter (Android y Windows; iPhone listo para compilar con Mac) + Supabase (login y datos).
 
 - **Descargar la app:** pestaña **Releases** de este repositorio (APK para Android e instalador para Windows).

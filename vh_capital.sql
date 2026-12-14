@@ -1,6 +1,6 @@
 -- V.H. Capital: base de datos completa. Copiar TODO (Ctrl+A, Ctrl+C) y pegar en Supabase > SQL Editor > New query > Run.
 --  Terminal: perfiles, cartera, transacciones, watchlist y notas  (de esquema.sql)
---  Terminal Alérgico al Negativo — Esquema de base de datos
+--  V.H. Capital — Esquema de base de datos
 --  Plataforma: Supabase (PostgreSQL)
 --  Uso: Supabase  ->  SQL Editor  ->  New query  ->  pegar TODO  ->  Run
 --  Es idempotente: puedes volver a correrlo sin romper nada.

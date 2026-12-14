@@ -1,7 +1,7 @@
 # Nombre interno del paquete (debe ser en minúsculas y con guiones bajos).
-name: alergico_al_negativo
+name: vh_capital
 # Descripción corta del proyecto (aparece en pub y en herramientas).
-description: V.H. Capital — app unificada (VH Capital + Terminal) para Android, Windows, iOS y Web.
+description: V.H. Capital — app de inversión V.H. Capital para Android y Windows.
 # Evita publicar por error este paquete en pub.dev.
 publish_to: "none"
 # Versión de la app (visible) + número de build (interno).
