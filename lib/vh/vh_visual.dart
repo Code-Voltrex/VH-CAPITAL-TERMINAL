@@ -423,7 +423,8 @@ class HistoriaCartera {
     for (final o in ops) { q[o.$2] = (q[o.$2] ?? 0) - o.$3; }
     q.updateAll((k, v) => v < 0 ? 0 : v);
     // Historia previa (admin): depósitos reales del bróker, dividendos y cuadre de rentabilidad.
-    final pv = m.d['previa'] is Map ? Map<String, dynamic>.from(m.d['previa'] as Map) : null;
+    final dd = m.d;
+    final pv = dd?['previa'] is Map ? Map<String, dynamic>.from(dd!['previa'] as Map) : null;
     final deps = <(DateTime, double)>[];
     for (final e in (pv?['depositos'] as List?) ?? const []) {
       final f = DateTime.tryParse('${(e as List)[0]}'), v = toD(e[1]);
