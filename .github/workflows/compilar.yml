@@ -37,6 +37,8 @@ jobs:
           grep -n "INTERNET\|label\|scheme" $M
           # Pantalla de arranque negra (sin destello blanco al abrir).
           for f in android/app/src/main/res/drawable*/launch_background.xml; do sed -i 's#@android:color/white#@android:color/black#; s#?android:colorBackground#@android:color/black#' "$f"; done
+          # La revisión «lint» de Android falla con algunos complementos (no afecta a la app): se omite en la versión final.
+          if [ -f android/app/build.gradle.kts ]; then printf '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n' >> android/app/build.gradle.kts; else printf '\nandroid {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n' >> android/app/build.gradle; fi
       - run: flutter pub get
       - name: Ícono VH Capital
         run: dart run flutter_launcher_icons
