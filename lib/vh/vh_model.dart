@@ -260,7 +260,7 @@ class VhModelo extends ChangeNotifier {
     } catch (_) {
       // Sin la tabla (SQL sin correr): se muestra solo lo oficial.
     }
-    // Depósitos importados desde la app (historial de USD de Racional): reemplazan a los del paquete si llegan más lejos.
+    // Depósitos importados desde la app (historial de depósitos del bróker): reemplazan a los del paquete si llegan más lejos.
     try {
       final uid = c.auth.currentUser?.id;
       final imp = uid == null ? null : await c.from('vh_importacion').select('depositos').eq('user_id', uid).maybeSingle();

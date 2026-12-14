@@ -1,8 +1,10 @@
-// Importar la cartera desde los archivos del bróker (Racional / DriveWealth).
-// - «historial compra venta USD» de Racional (CSV con «;»): depósitos reales a la billetera USD.
-// - «FinTrans» mensuales (CSV con «,»): compras, ventas, dividendos, retención y caja de la cuenta.
+// Importar la cartera desde los archivos que cada usuario pide a su bróker o fintech (sin suponer cuál usa).
+// Formatos con lectura exacta: historial de compra y venta de USD (CSV «;» con «monto USD» y «origen») y estados
+// FinTrans de DriveWealth (CSV «,» con «Transaction Date» y «Account Balance»). Cualquier otro CSV se lee por sus
+// columnas (fecha, tipo, ticker, cantidad, precio, monto; en español o inglés), incluida la plantilla de la app.
 // Los archivos se leen en el propio equipo: a Supabase solo viajan los números ya calculados (fila propia, RLS).
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -23,7 +25,7 @@ class OpImportada {
 /// Resultado de leer uno o varios archivos.
 class Importacion {
   final archivos = <(String, String, String)>[]; // nombre, tipo, detalle
-  final depositos = <(DateTime, double)>[]; // Racional: billetera USD (+ depósito, − retiro)
+  final depositos = <(DateTime, double)>[]; // historial de depósitos y retiros (+ depósito, − retiro)
   final journal = <(DateTime, double)>[]; // FinTrans: entradas y salidas de dinero de la cuenta
   final ops = <OpImportada>[];
   final dividendos = <(DateTime, double, String)>[]; // neto de retención
@@ -34,7 +36,7 @@ class Importacion {
   final _vistas = <String>{};
 
   bool get hayFinTrans => ops.isNotEmpty || journal.isNotEmpty || dividendos.isNotEmpty;
-  // Dinero nuevo: el historial de Racional si está; si no, las entradas de dinero de FinTrans.
+  // Dinero nuevo: el historial de depósitos si está; si no, las entradas de dinero de los movimientos de la cuenta.
   List<(DateTime, double)> get flujos => depositos.isNotEmpty ? depositos : journal;
   double get totalFlujos => flujos.fold<double>(0.0, (a, e) => a + e.$2);
   double get totalDividendos => dividendos.fold<double>(0.0, (a, e) => a + e.$2);
@@ -45,14 +47,19 @@ class Importacion {
     if (txt.contains('�')) txt = latin1.decode(bytes);
     if (txt.startsWith('﻿')) txt = txt.substring(1);
     final lineas = const LineSplitter().convert(txt).where((l) => l.trim().isNotEmpty).toList();
+    final ext = nombre.toLowerCase();
+    if (ext.endsWith('.xlsx') || ext.endsWith('.xls')) {
+      archivos.add((nombre, 'no reconocido', 'Es un Excel: ábrelo y guárdalo como CSV (Archivo → Guardar como → CSV) y súbelo de nuevo.')); return;
+    }
+    if (ext.endsWith('.pdf')) { archivos.add((nombre, 'no reconocido', 'Los PDF no se pueden leer: pide el mismo informe en CSV o Excel.')); return; }
     if (lineas.isEmpty) { archivos.add((nombre, 'vacío', 'El archivo no tiene filas.')); return; }
     final cab = lineas.first.toLowerCase();
     if (cab.contains('transaction date') && cab.contains('account balance')) {
       _finTrans(nombre, lineas);
     } else if (cab.contains('monto usd') && cab.contains('origen')) {
       _racional(nombre, lineas);
-    } else {
-      archivos.add((nombre, 'no reconocido', 'No es el historial de USD de Racional ni un FinTrans.'));
+    } else if (!_general(nombre, lineas)) {
+      archivos.add((nombre, 'no reconocido', 'No encontré columnas de fecha, tipo, ticker, cantidad, precio o monto. Pide el archivo en CSV con esas columnas o usa la plantilla.'));
     }
   }
 
@@ -97,7 +104,7 @@ class Importacion {
       }
     }
     depositos.sort((x, y) => x.$1.compareTo(y.$1));
-    archivos.add((nombre, 'Racional · historial USD',
+    archivos.add((nombre, 'Depósitos y retiros',
         n == 0 ? 'Sin depósitos a la billetera USD.' : '$n depósitos (${usd(depositos.fold<double>(0.0, (s, e) => s + e.$2), 2)}) del ${fechaDmy(a!)} al ${fechaDmy(b!)} · $compras filas de compra de acciones (no son dinero nuevo)'));
   }
 
@@ -144,7 +151,113 @@ class Importacion {
     ops.sort((x, y) => x.f.compareTo(y.f));
     journal.sort((x, y) => x.$1.compareTo(y.$1));
     if (a != null) { desdeFT = desdeFT == null || a.isBefore(desdeFT!) ? a : desdeFT; hastaFT = hastaFT == null || b!.isAfter(hastaFT!) ? b : hastaFT; }
-    archivos.add((nombre, 'FinTrans', filas == 0 ? 'Sin movimientos.' : '$filas movimientos del ${fechaDmy(a!)} al ${fechaDmy(b!)}'));
+    archivos.add((nombre, 'Movimientos de la cuenta', filas == 0 ? 'Sin movimientos.' : '$filas movimientos del ${fechaDmy(a!)} al ${fechaDmy(b!)}'));
+  }
+
+  // Número escrito de cualquier forma: 1.234,56 · 1,234.56 · (12,5) · US$ 3.000.
+  static double? _numero(String s0) {
+    var s = s0.trim();
+    final neg = s.startsWith('(') && s.endsWith(')') || s.startsWith('-') || s.startsWith('−');
+    s = s.replaceAll(RegExp(r'[^0-9.,]'), '');
+    if (s.isEmpty) return null;
+    final c = s.lastIndexOf(','), p = s.lastIndexOf('.');
+    if (c >= 0 && p >= 0) {
+      s = c > p ? s.replaceAll('.', '').replaceAll(',', '.') : s.replaceAll(',', '');
+    } else if (c >= 0) {
+      s = RegExp(r'^\d{1,3}(,\d{3})+$').hasMatch(s) ? s.replaceAll(',', '') : s.replaceAll(',', '.');
+    } else if ('.'.allMatches(s).length > 1) {
+      s = s.replaceAll('.', '');
+    }
+    final v = double.tryParse(s);
+    return v == null ? null : (neg ? -v : v);
+  }
+
+  // Fecha en ISO, dd-mm-aaaa, dd/mm/aaaa o mm/dd/aaaa (el orden día/mes se decide con todo el archivo).
+  static DateTime? _fecha(String s, bool mesPrimero) {
+    final iso = DateTime.tryParse(s.trim().replaceFirst(' ', 'T'));
+    if (iso != null) return DateTime(iso.year, iso.month, iso.day);
+    final m = RegExp(r'(\d{1,4})[\/\-.](\d{1,2})[\/\-.](\d{2,4})').firstMatch(s);
+    if (m == null) return null;
+    var a = int.parse(m.group(1)!), b = int.parse(m.group(2)!), y = int.parse(m.group(3)!);
+    if (a > 31) return DateTime(a, b, y); // aaaa-mm-dd
+    if (y < 100) y += 2000;
+    final (d, mes) = mesPrimero ? (b, a) : (a, b);
+    if (mes < 1 || mes > 12 || d < 1 || d > 31) return null;
+    return DateTime(y, mes, d);
+  }
+
+  /// Cualquier CSV con columnas reconocibles (español o inglés). Devuelve false si no lo reconoce.
+  bool _general(String nombre, List<String> lineas) {
+    final cab0 = lineas.first;
+    final sep = [';', '\t', ','].reduce((a, b) => a.allMatches(cab0).length >= b.allMatches(cab0).length ? a : b);
+    final cab = _campos(cab0.toLowerCase(), sep);
+    int col(List<String> ks) {
+      for (final k in ks) { final i = cab.indexWhere((c) => c == k); if (i >= 0) return i; }
+      for (final k in ks) { final i = cab.indexWhere((c) => c.contains(k)); if (i >= 0) return i; }
+      return -1;
+    }
+    final iF = col(['trade date', 'fecha operación', 'fecha de operación', 'fecha', 'date', 'transaction date', 'run date']);
+    final iT = col(['tipo', 'type', 'action', 'acción', 'operación', 'operacion', 'transaction', 'movimiento']);
+    final iD = col(['descripción', 'descripcion', 'description', 'detalle', 'comment', 'glosa']);
+    final iS = col(['ticker', 'symbol', 'símbolo', 'simbolo', 'instrumento', 'nemotécnico', 'nemotecnico', 'activo']);
+    final iQ = col(['cantidad', 'quantity', 'qty', 'shares', 'acciones', 'títulos', 'titulos', 'unidades']);
+    final iP = col(['precio', 'price']);
+    final iM = col(['monto', 'amount', 'importe', 'net amount', 'total', 'valor']);
+    final iB = col(['saldo', 'balance']);
+    if (iF < 0 || (iT < 0 && iD < 0) || (iS < 0 && iM < 0)) return false;
+    final filas = [for (final l in lineas.skip(1)) _campos(l, sep)];
+    // ¿Día o mes primero? Lo decide cualquier fecha con un número mayor que 12.
+    var mesPrimero = cab0.toLowerCase().contains('date') && !cab0.toLowerCase().contains('fecha');
+    for (final c in filas) {
+      if (iF >= c.length) continue;
+      final m = RegExp(r'^(\d{1,2})[\/\-.](\d{1,2})[\/\-.]\d{2,4}').firstMatch(c[iF].trim());
+      if (m == null) continue;
+      if (int.parse(m.group(1)!) > 12) { mesPrimero = false; break; }
+      if (int.parse(m.group(2)!) > 12) { mesPrimero = true; break; }
+    }
+    bool tiene(String t, List<String> ks) => ks.any(t.contains);
+    var nOps = 0, nDep = 0, nDiv = 0, nIgn = 0;
+    final nuevas = <OpImportada>[];
+    DateTime? a, b;
+    for (final c in filas) {
+      String v(int i) => i >= 0 && i < c.length ? c[i] : '';
+      final f = _fecha(v(iF), mesPrimero);
+      if (f == null) continue;
+      if (!_vistas.add('G|${c.join('|')}')) continue;
+      final t = '${v(iT)} ${v(iD)}'.toLowerCase();
+      final tk = v(iS).toUpperCase().replaceAll(RegExp(r'[^A-Z0-9.\-]'), '');
+      final q = _numero(v(iQ))?.abs(), px = _numero(v(iP))?.abs(), mt = _numero(v(iM));
+      a = a == null || f.isBefore(a) ? f : a; b = b == null || f.isAfter(b) ? f : b;
+      final saldo = _numero(v(iB));
+      if (iB >= 0 && saldo != null && (cajaFecha == null || !f.isBefore(cajaFecha!))) { caja = saldo; cajaFecha = f; }
+      final compra = tiene(t, ['buy', 'bought', 'purchase', 'compra', 'cpra']);
+      final venta = tiene(t, ['sell', 'sold', 'venta', 'vta']);
+      if ((compra || venta) && tk.isNotEmpty && (q ?? 0) > 0 && !tiene(t, ['usd', 'dólar', 'dolar', 'divisa'])) {
+        final monto = mt != null && mt != 0 ? mt.abs() : q! * (px ?? 0);
+        if (monto <= 0) { nIgn++; continue; }
+        nuevas.add(OpImportada(f, tk, venta && !compra ? -q! : q!, monto, '')); nOps++;
+      } else if (tiene(t, ['dividend', 'dividendo'])) {
+        if (mt != null) { dividendos.add((f, tiene(t, ['tax', 'withh', 'impuesto', 'retenc']) ? -mt.abs() : mt, tk)); nDiv++; }
+      } else if (tiene(t, ['withh', 'retención', 'retencion', 'impuesto', 'tax'])) {
+        if (mt != null) { dividendos.add((f, -mt.abs(), tk)); nDiv++; }
+      } else if (tiene(t, ['withdraw', 'retiro', 'egreso', 'transfer out', 'rescate'])) {
+        if (mt != null) { journal.add((f, -mt.abs())); nDep++; }
+      } else if (tiene(t, ['deposit', 'depósito', 'deposito', 'abono', 'aporte', 'transfer in', 'funding', 'ingreso', 'contribution', 'jnlc'])) {
+        if (mt != null) { journal.add((f, mt.abs())); nDep++; }
+      } else {
+        nIgn++;
+      }
+    }
+    if (nOps + nDep + nDiv == 0) return false;
+    // Mismo día sin hora: primero las compras (así una venta del día no parece venta sin compra).
+    nuevas.sort((x, y) { final k = x.f.compareTo(y.f); return k != 0 ? k : (y.n > 0 ? 1 : 0).compareTo(x.n > 0 ? 1 : 0); });
+    ops.addAll(nuevas);
+    ops.sort((x, y) { final k = x.f.compareTo(y.f); return k != 0 ? k : (y.n > 0 ? 1 : 0).compareTo(x.n > 0 ? 1 : 0); });
+    journal.sort((x, y) => x.$1.compareTo(y.$1));
+    if (a != null) { desdeFT = desdeFT == null || a.isBefore(desdeFT!) ? a : desdeFT; hastaFT = hastaFT == null || b!.isAfter(hastaFT!) ? b : hastaFT; }
+    archivos.add((nombre, 'Movimientos (formato general)',
+        '$nOps compras y ventas · $nDep depósitos o retiros · $nDiv dividendos o impuestos${nIgn > 0 ? ' · $nIgn filas sin usar' : ''}${a == null ? '' : ' · del ${fechaDmy(a)} al ${fechaDmy(b!)}'}'));
+    return true;
   }
 
   /// Posiciones resultantes (acciones y costo promedio). Si hay ventas sin compras previas, faltan meses.
@@ -188,8 +301,8 @@ class _VhImportarState extends State<VhImportar> {
   Future<void> _elegir() async {
     setState(() { _leyendo = true; _error = null; });
     try {
-      const tipos = XTypeGroup(label: 'CSV', extensions: ['csv', 'CSV'],
-          mimeTypes: ['text/csv', 'text/comma-separated-values', 'application/csv', 'application/vnd.ms-excel', 'text/plain'],
+      const tipos = XTypeGroup(label: 'CSV', extensions: ['csv', 'CSV', 'txt', 'xlsx', 'xls', 'pdf'],
+          mimeTypes: ['text/csv', 'text/comma-separated-values', 'application/csv', 'application/vnd.ms-excel', 'text/plain', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/pdf'],
           uniformTypeIdentifiers: ['public.comma-separated-values-text']);
       final fs = await openFiles(acceptedTypeGroups: [tipos]);
       if (fs.isEmpty) { setState(() => _leyendo = false); return; }
@@ -213,7 +326,7 @@ class _VhImportarState extends State<VhImportar> {
           ? 'Tu cartera quedará con ${pos.length} posiciones y ${imp.ops.length} operaciones de tus archivos. Lo que habías anotado a mano en la app se reemplaza.'
           : m.admin
               ? 'Se actualizan tus depósitos (${usd(imp.totalFlujos, 2)}). Tus acciones y costos siguen saliendo de tu registro de operaciones.'
-              : 'Se guardan tus depósitos y dividendos. Tus posiciones no cambian porque faltan meses de FinTrans.'),
+              : 'Se guardan tus depósitos y dividendos. Tus posiciones no cambian porque faltan meses de movimientos.'),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
         FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Actualizar'))],
     ));
@@ -262,7 +375,7 @@ class _VhImportarState extends State<VhImportar> {
   Widget build(BuildContext context) {
     final imp = _imp, m = widget.m;
     return Scaffold(
-      appBar: AppBar(title: const Text('Importar desde Racional')),
+      appBar: AppBar(title: const Text('Importar mi cartera')),
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: ListView(padding: const EdgeInsets.all(16), children: [
         Container(
           padding: const EdgeInsets.all(18),
@@ -272,14 +385,19 @@ class _VhImportarState extends State<VhImportar> {
             const Row(children: [Icon(Icons.upload_file, color: Colors.white), SizedBox(width: 8),
               Text('Tu cartera en un minuto', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))]),
             const SizedBox(height: 8),
-            const Text('Sube los archivos que descargas de Racional y la app arma sola tus posiciones, costos, depósitos, dividendos y rentabilidad.',
+            const Text('Pide a tu bróker o fintech el historial de tu cuenta y súbelo aquí: la app arma sola tus posiciones, costos, depósitos, dividendos y rentabilidad.',
                 style: TextStyle(fontSize: 13.5)),
             const SizedBox(height: 12),
-            _paso('1', 'Historial de compra y venta de USD', 'CSV de Racional: tus depósitos reales (lo que aportaste).'),
-            _paso('2', 'FinTrans (uno por mes)', 'CSV de la cuenta de acciones: compras, ventas y dividendos. Para armar tu cartera desde cero, súbelos todos, desde el primer mes.'),
+            _paso('1', 'Pide tus archivos', 'Cada bróker los entrega distinto: búscalos en la app o web de tu bróker (secciones como «Documentos», «Estados de cuenta», «Historial» o «Movimientos») o pídelos a su soporte. Abajo tienes un mensaje listo para copiar.'),
+            _paso('2', 'Qué deben incluir', '• Depósitos y retiros de dinero (fecha y monto).\n• Movimientos de la cuenta de inversión: compras, ventas, dividendos e impuestos retenidos, con fecha, ticker, cantidad, precio y monto.\n• Todo desde que abriste la cuenta (si vienen por mes, todos los meses).'),
+            _paso('3', 'Formato', 'CSV. Si te lo dan en Excel, ábrelo y guárdalo como CSV. Los PDF no se pueden leer.'),
+            _paso('4', 'Súbelos', 'Elige todos los archivos a la vez. Se leen en este equipo: solo se guardan los números, nunca los archivos.'),
             const SizedBox(height: 4),
-            const Text('Puedes elegir varios archivos a la vez. Se leen en este equipo: solo se guardan los números, nunca los archivos.',
-                style: TextStyle(fontSize: 12, color: AppColors.mut)),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              OutlinedButton.icon(onPressed: () => _copiar(_mensaje, 'Mensaje copiado: pégalo en el chat o correo de tu bróker'),
+                  icon: const Icon(Icons.copy, size: 16), label: const Text('Copiar mensaje para mi bróker')),
+              OutlinedButton.icon(onPressed: _verPlantilla, icon: const Icon(Icons.table_chart_outlined, size: 16), label: const Text('¿Sin archivo? Usa la plantilla')),
+            ]),
           ]),
         ),
         const SizedBox(height: 14),
@@ -296,8 +414,8 @@ class _VhImportarState extends State<VhImportar> {
         if (imp != null) ...[
           const Titulo('Archivos leídos'),
           for (final a in imp.archivos) Card(child: ListTile(
-            leading: Icon(a.$2 == 'FinTrans' || a.$2.startsWith('Racional') ? Icons.check_circle : Icons.error_outline,
-                color: a.$2 == 'FinTrans' || a.$2.startsWith('Racional') ? AppColors.up : AppColors.down),
+            leading: Icon(a.$2 == 'no reconocido' || a.$2 == 'vacío' ? Icons.error_outline : Icons.check_circle,
+                color: a.$2 == 'no reconocido' || a.$2 == 'vacío' ? AppColors.down : AppColors.up),
             title: Text(a.$1, overflow: TextOverflow.ellipsis), subtitle: Text('${a.$2} · ${a.$3}'),
           )),
           const Titulo('Lo que encontré'),
@@ -315,6 +433,38 @@ class _VhImportarState extends State<VhImportar> {
     );
   }
 
+  static const _mensaje = 'Hola, necesito el historial completo de mi cuenta, desde que la abrí hasta hoy, en formato CSV o Excel:\n'
+      '1) Todos mis depósitos y retiros de dinero (fecha y monto).\n'
+      '2) Todos los movimientos de mi cuenta de inversión: compras, ventas, dividendos, impuestos retenidos y comisiones, '
+      'con fecha, ticker, cantidad, precio y monto de cada uno.\n¡Gracias!';
+  static const _plantilla = 'fecha;tipo;ticker;cantidad;precio;monto\n'
+      '15-01-2026;deposito;;;;500\n'
+      '16-01-2026;compra;AAPL;2;230,50;461,00\n'
+      '20-02-2026;dividendo;AAPL;;;0,44\n'
+      '20-02-2026;impuesto;AAPL;;;0,07\n'
+      '10-03-2026;venta;AAPL;2;245,00;490,00\n'
+      '15-03-2026;retiro;;;;100';
+
+  void _copiar(String t, String aviso) {
+    Clipboard.setData(ClipboardData(text: t));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(aviso)));
+  }
+
+  void _verPlantilla() => showDialog(context: context, builder: (d) => AlertDialog(
+        title: const Text('Plantilla para cargar a mano'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Si tu bróker no te entrega un archivo, copia esta plantilla en Excel o en un bloc de notas, reemplaza los ejemplos por tus movimientos y guárdala como CSV.',
+              style: TextStyle(fontSize: 13)),
+          const SizedBox(height: 8),
+          const Text('Tipos: deposito, retiro, compra, venta, dividendo, impuesto. Montos en dólares. Fecha día-mes-año.', style: TextStyle(fontSize: 12, color: AppColors.mut)),
+          const SizedBox(height: 10),
+          Container(width: double.infinity, padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFF0B0F17), borderRadius: BorderRadius.circular(8)),
+              child: const SelectableText(_plantilla, style: TextStyle(fontFamily: 'monospace', fontSize: 12))),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cerrar')),
+          FilledButton.icon(onPressed: () { Navigator.pop(d); _copiar(_plantilla, 'Plantilla copiada'); }, icon: const Icon(Icons.copy, size: 16), label: const Text('Copiar plantilla'))],
+      ));
+
   Widget _paso(String n, String t, String d) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         CircleAvatar(radius: 12, backgroundColor: const Color(0xFF2F81F7), child: Text(n, style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w700))),
         const SizedBox(width: 10),
@@ -328,7 +478,7 @@ class _VhImportarState extends State<VhImportar> {
     final (pos, _) = imp.posiciones();
     final comp = imp.ops.where((o) => o.n > 0).length, vent = imp.ops.length - comp;
     final tiles = [
-      ('Dinero aportado', imp.flujos.isEmpty ? '—' : usd(imp.totalFlujos, 2), imp.depositos.isNotEmpty ? '${imp.depositos.length} depósitos (Racional)' : '${imp.journal.length} ingresos (FinTrans)'),
+      ('Dinero aportado', imp.flujos.isEmpty ? '—' : usd(imp.totalFlujos, 2), imp.depositos.isNotEmpty ? '${imp.depositos.length} depósitos y retiros' : '${imp.journal.length} movimientos de dinero'),
       ('Operaciones', '${imp.ops.length}', '$comp compras · $vent ventas'),
       ('Dividendos netos', usd(imp.totalDividendos, 2), '${imp.dividendos.length} movimientos'),
       ('Caja en la cuenta', imp.caja == null ? '—' : usd(imp.caja, 2), imp.cajaFecha == null ? '' : 'al ${fechaDmy(imp.cajaFecha!.toLocal())}'),
@@ -367,8 +517,8 @@ class _VhImportarState extends State<VhImportar> {
     final (_, faltan) = imp.posiciones();
     return [
       if (widget.m.admin) const Aviso('Cuenta V.H. Capital: tus acciones y costos salen de tu registro de operaciones; aquí solo se actualizan tus depósitos.', color: Color(0xFF2F81F7)),
-      if (faltan.isNotEmpty) Aviso('Faltan FinTrans anteriores: hay ventas de ${faltan.join(', ')} sin compras previas en los archivos. Para armar tus posiciones, sube todos los FinTrans desde tu primer mes (${imp.desdeFT == null ? '' : 'el más antiguo que subiste es de ${fechaDmy(imp.desdeFT!)}'}).'),
-      if (imp.hayFinTrans && imp.depositos.isEmpty) const Aviso('Sin el historial de USD de Racional, el dinero aportado sale de los ingresos de FinTrans. Súbelo también para que «Inicio» calce con Racional.', color: Color(0xFF2F81F7)),
+      if (faltan.isNotEmpty) Aviso('Faltan meses anteriores: hay ventas de ${faltan.join(', ')} sin compras previas en los archivos. Para armar tus posiciones, sube los movimientos desde que abriste la cuenta${imp.desdeFT == null ? '' : ' (lo más antiguo que subiste es del ${fechaDmy(imp.desdeFT!)})'}.'),
+      if (imp.ops.isNotEmpty && imp.flujos.isEmpty) const Aviso('No encontré depósitos ni retiros. Sube también tu historial de depósitos para que la rentabilidad «desde el inicio» sea exacta.', color: Color(0xFF2F81F7)),
       if (imp.otros.isNotEmpty) Nota('Movimientos no usados: ${imp.otros.entries.map((e) => '${e.key} (${e.value})').join(', ')}. Afectan solo la caja.'),
       ...imp.avisos.map((a) => Aviso(a)),
     ];
@@ -383,7 +533,7 @@ class BotonImportar extends StatelessWidget {
   void abrir(BuildContext c) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => VhImportar(m)));
   @override
   Widget build(BuildContext context) {
-    if (!grande) return OutlinedButton.icon(onPressed: () => abrir(context), icon: const Icon(Icons.upload_file, size: 18), label: const Text('Importar de Racional'));
+    if (!grande) return OutlinedButton.icon(onPressed: () => abrir(context), icon: const Icon(Icons.upload_file, size: 18), label: const Text('Importar'));
     return InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: () => abrir(context),
@@ -398,7 +548,7 @@ class BotonImportar extends StatelessWidget {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Carga tu cartera en un minuto', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
             SizedBox(height: 4),
-            Text('Sube tus archivos de Racional (historial de USD y FinTrans) y la app arma tus posiciones, costos y rentabilidad.',
+            Text('Sube el historial que te entrega tu bróker o fintech y la app arma tus posiciones, costos y rentabilidad.',
                 style: TextStyle(color: Colors.white, fontSize: 13)),
           ])),
           Icon(Icons.chevron_right, color: Colors.white),

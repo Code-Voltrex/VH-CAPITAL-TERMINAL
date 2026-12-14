@@ -17,7 +17,7 @@ import 'vh_grafico.dart';
 import 'vh_mercado.dart';
 // Piezas visuales (logos, colores, mapa, eventos, noticias).
 import 'vh_visual.dart';
-// Importar la cartera desde los archivos de Racional.
+// Importar la cartera desde los archivos del bróker.
 import 'vh_importar.dart';
 
 // Abre un enlace en el navegador del sistema.
@@ -280,7 +280,7 @@ class VhCartera extends StatelessWidget {
       if (m.pos.isEmpty && !m.admin) BotonImportar(m, grande: true)
       else Padding(padding: const EdgeInsets.only(top: 6), child: Align(alignment: Alignment.centerLeft, child: BotonImportar(m))),
       const Padding(padding: EdgeInsets.only(top: 6), child: Nota('Precios y técnico en vivo (Yahoo, cada minuto). Valor esperado, gatillos y veredicto: del último análisis. Toca una posición para ver su análisis completo.')),
-      if (m.pos.isEmpty) const Aviso('Todavía no hay posiciones. Importa tus archivos de Racional o toca «Compra» con el ticker, las acciones y el precio que pagaste.'),
+      if (m.pos.isEmpty) const Aviso('Todavía no hay posiciones. Importa el historial de tu bróker o toca «Compra» con el ticker, las acciones y el precio que pagaste.'),
       if (m.pos.isNotEmpty) const Titulo('Mis acciones'),
       if (m.pos.isNotEmpty) Panel(child: TablaMisAcciones(m, abrir: (tk) => abrirAnalisis(context, m, tk),
           comprar: (tk, px) => dialogoOperacion(context, m, true, tk0: tk, precio: px),

@@ -188,8 +188,8 @@ class _VhPerfilState extends State<VhPerfil> {
             // Seguridad y sesión.
             _seccion('Datos del bróker', [
               ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.upload_file, color: Color(0xFF6FB3FF)),
-                  title: const Text('Importar desde Racional'),
-                  subtitle: Text(m.admin ? 'Actualiza tus depósitos con el historial de USD' : 'Historial de USD y FinTrans: posiciones, costos, depósitos y dividendos'),
+                  title: const Text('Importar'),
+                  subtitle: Text(m.admin ? 'Actualiza tus depósitos con el historial de tu bróker' : 'Sube el historial de tu bróker: posiciones, costos, depósitos y dividendos'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => VhImportar(m)))),
             ]),
