@@ -63,7 +63,7 @@ class Motor {
   // Tickers escritos (mayúsculas o nombres comunes) + los de tu cartera escritos en minúscula.
   static List<String> tickers(String t, VhModelo m) {
     final out = <String>{};
-    for (final x in RegExp(r'(?<![\w^])(\^?[A-Z]{1,5}(?:[.-][A-Z]{1,3})?)(?![\w])').allMatches(t)) {
+    for (final x in RegExp(r'(?<![A-Za-z0-9ÁÉÍÓÚÑÜáéíóúñü^])(\^?[A-Z]{1,5}(?:[.-][A-Z]{1,3})?)(?![A-Za-z0-9ÁÉÍÓÚÑÜáéíóúñü])').allMatches(t)) {
       final k = x.group(1)!;
       if (!_noTicker.contains(k)) out.add(k);
     }
@@ -241,7 +241,13 @@ class Motor {
         l.motivos.add('Pasa el filtro, descuento de ${pct(desc, 1, false)} frente al valor esperado y el técnico dice «ahora».');
       } else {
         l.veredicto = 'MANTENER';
-        if ((desc ?? 0) >= 0.20 && (ap ?? 0) >= 1) l.motivos.add('Tiene descuento para acumular, pero el técnico (puerta 4) aún dice «esperar».');
+        if ((ap ?? 0) < 1) {
+          l.motivos.add('Hoy aprueba ${pct(ap, 0, false)} del filtro: no se acumula hasta que pase completo; se mantiene y se revisa contra sus gatillos.');
+        } else if ((desc ?? 0) >= 0.20) {
+          l.motivos.add('Tiene descuento para acumular (${pct(desc, 1, false)}), pero el técnico (puerta 4) aún dice «esperar»: ${_esperar(l)}.');
+        } else {
+          l.motivos.add('Descuento de ${pct(desc, 1, false)}: bajo el 20% que pide un refuerzo; se mantiene.');
+        }
       }
       if (l.pos!.acc % 2 != 0) l.motivos.add('Tienes un par a medias: el aporte va primero a cerrarlo, salvo que un gatillo esté en revisión.');
     } else {
@@ -350,7 +356,8 @@ class Motor {
       final i = s.indexOf('. ');
       return i > 0 && i < 260 ? s.substring(0, i + 1) : (s.length > 260 ? '${s.substring(0, 260)}…' : s);
     }
-    final fecha = (mac.values.isNotEmpty ? (mac.values.first as Map)['fecha'] : null) ?? '';
+    final fd = DateTime.tryParse('${(mac.values.isNotEmpty ? (mac.values.first as Map)['fecha'] : null) ?? ''}');
+    final fecha = fd == null ? '' : _f(fd);
     return [
       if (x.isNotEmpty) '- **Mercado** (Yahoo, $fecha): ${x.join(' · ')}',
       if (ctx['fed'] != null) '- **Fed y tasas** (${ctx['fecha']}): ${corto(ctx['fed'])}',
@@ -426,7 +433,12 @@ class Motor {
         final k = orden.indexOf(x.veredicto).compareTo(orden.indexOf(y.veredicto));
         return k != 0 ? k : (y.desc ?? -9).compareTo(x.desc ?? -9);
       });
-    b.writeln('\n**Para tu cartera hoy, primero ${orden2.first.s.sym}** (${orden2.first.veredicto}): ${orden2.first.motivos.isEmpty ? '' : orden2.first.motivos.first}');
+    final top = orden2.first;
+    if (top.veredicto == 'COMPRAR' || top.veredicto == 'ACUMULAR') {
+      b.writeln('\n**Para tu cartera hoy, primero ${top.s.sym}** (${top.veredicto}): ${top.motivos.isEmpty ? '' : top.motivos.first}');
+    } else {
+      b.writeln('\n**Hoy ninguna da para comprar.** La más cerca es **${top.s.sym}** (${top.veredicto}${top.desc == null ? '' : ', descuento ${pct(top.desc)}'}): ${top.motivos.isEmpty ? '' : top.motivos.first}');
+    }
     b.writeln('\n## Contexto\n${_macro(m)}');
     return Respuesta(b.toString().trim(), fuentes: _fuentesBase(m, ls), tickers: ls.map((l) => l.s.sym).toList());
   }
