@@ -598,7 +598,7 @@ class _VhCandidatasState extends State<VhCandidatas> {
                   Etiqueta('${t['ver']}', tono: tonoVeredicto('${t['ver']}')),
                 ]),
                 const SizedBox(height: 10),
-                GraficoPrecio(c: ((t['spark'] as List?) ?? []).map((e) => toD(e) ?? 0).toList(), ref: toD(t['ve']), refNombre: 'Valor esperado', alto: 130),
+                GraficoPrecio(c: ((t['spark'] as List?) ?? []).map((e) => toD(e) ?? 0).toList(), alto: 130),
                 const SizedBox(height: 8),
                 Row(children: [
                   dato('Precio', usd(toD(t['px']))),

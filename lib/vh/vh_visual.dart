@@ -329,21 +329,28 @@ class HistoriaCartera {
     final base = series.values.reduce((a, b) => a.t.length >= b.t.length ? a : b);
     final fechas = base.t.where((d) => !d.isBefore(DateTime(inicio.year, inicio.month, inicio.day))).toList();
     if (fechas.length < 2) return null;
-    final actual = {for (final p in m.pos) p.tk: p.acc};
-    final costoHoy = m.costo;
-    final valor = <double>[], inv = <double>[];
-    // Índices de cierre por activo (avanzan con las fechas).
+    // Cantidades al inicio: lo de hoy menos todo lo operado después.
+    final q = {for (final p in m.pos) p.tk: p.acc};
+    for (final o in ops) { q[o.$2] = (q[o.$2] ?? 0) - o.$3; }
+    q.updateAll((k, v) => v < 0 ? 0 : v);
+    // Hacia adelante: lo vendido queda como caja hasta reinvertirse; solo el dinero nuevo suma al capital invertido.
+    var caja = 0.0, nuevo = 0.0;
+    final valor = <double>[], nuevos = <double>[];
     final idx = {for (final t in series.keys) t: 0};
+    var j = 0;
     for (final d in fechas) {
-      // Cantidades y capital de ese día: lo de hoy menos lo que se operó después.
-      final q = Map<String, double>.from(actual);
-      var cap = costoHoy;
-      for (final o in ops) {
-        if (!o.$1.isAfter(d)) continue;
-        q[o.$2] = (q[o.$2] ?? 0) - o.$3;
-        cap -= o.$3 * o.$4;
+      while (j < ops.length && !ops[j].$1.isAfter(d)) {
+        final o = ops[j++];
+        final monto = o.$3.abs() * o.$4;
+        if (o.$3 > 0) {
+          final deCaja = math.min(caja, monto);
+          caja -= deCaja; nuevo += monto - deCaja;
+        } else {
+          caja += monto;
+        }
+        q[o.$2] = math.max(0, (q[o.$2] ?? 0) + o.$3);
       }
-      var v = 0.0;
+      var v = caja;
       for (final e in q.entries) {
         if (e.value <= 0) continue;
         final s = series[e.key];
@@ -355,10 +362,13 @@ class HistoriaCartera {
         v += e.value * s.c[k];
       }
       valor.add(v);
-      inv.add(math.max(0, cap));
+      nuevos.add(nuevo);
     }
-    // Último punto con los precios en vivo.
-    if (m.valor > 0) { valor[valor.length - 1] = m.valor; inv[inv.length - 1] = costoHoy; }
+    // Capital invertido: base inicial + dinero nuevo; la base se fija para que hoy la ganancia sea la misma de tu cartera.
+    final costoHoy = m.costo;
+    final base = math.max(0.0, costoHoy + caja - nuevo);
+    final inv = [for (final x in nuevos) base + x];
+    if (m.valor > 0) { valor[valor.length - 1] = m.valor + caja; inv[inv.length - 1] = costoHoy + caja; }
     _ultima = HistoriaCartera(fechas, valor, inv);
     _cuando = DateTime.now();
     _firma = firma;
@@ -891,12 +901,12 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
           ]),
           const SizedBox(height: 6),
           Wrap(spacing: 14, runSpacing: 4, children: [
-            _ley(AppColors.up, 'Valor de la cartera'),
-            _ley(const Color(0xFF9FB3C8), 'Capital neto invertido'),
+            _ley(AppColors.up, 'Valor (acciones + ventas sin reinvertir)'),
+            _ley(const Color(0xFF9FB3C8), 'Capital invertido (dinero nuevo)'),
             Text('Ganancia en el período: ${m.din(gR)}', style: TextStyle(fontSize: 12, color: colorDe(gR), fontWeight: FontWeight.w700)),
           ]),
           const SizedBox(height: 4),
-          const Nota('Desde tu primera operación registrada, con cierres de Yahoo Finance. Toca o arrastra el gráfico para ver cada día.'),
+          const Nota('Desde tu primera operación registrada (cierres de Yahoo Finance). Lo que vendes queda como caja hasta que lo reinviertes; solo el dinero nuevo sube el capital invertido. Toca o arrastra para ver cada día.'),
         ]);
       }),
     ]));
