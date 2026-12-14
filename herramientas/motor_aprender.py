@@ -186,6 +186,18 @@ def principal():
                 continue
             filas.append({"ticker": r["tk"], "fecha": f.isoformat(), "origen": "historico", "precio": round(s["c"][i], 4), "veredicto": None,
                           "feats": rasgos(s, i, rsis[r["tk"]]), "r30": r30, "r90": resultado(s, f, s["c"][i], 90), "r180": resultado(s, f, s["c"][i], 180)})
+    # Una señal por activo, día y origen (varias órdenes del mismo día se juntan con su precio promedio).
+    unicas = {}
+    for f in filas:
+        k = (f["ticker"], f["fecha"], f["origen"])
+        if k in unicas and f["origen"] in ("compra_vh", "venta_vh"):
+            u = unicas[k]
+            n0, n1 = u.get("_n", 1), 1
+            u["precio"] = round((u["precio"] * n0 + f["precio"] * n1) / (n0 + n1), 4)
+            u["_n"] = n0 + n1
+        else:
+            unicas[k] = f
+    filas = [{k: v for k, v in f.items() if k != "_n"} for f in unicas.values()]
     n = 0
     for i in range(0, len(filas), 1500):
         n += rpc("motor_registrar", {"p_filas": filas[i:i + 1500]}) or 0
