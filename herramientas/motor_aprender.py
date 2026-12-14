@@ -39,7 +39,7 @@ def yahoo(sym):
                 c = q["close"][i]
                 if c is None:
                     continue
-                s["f"].append(dt.datetime.utcfromtimestamp(ts + off).date())
+                s["f"].append(dt.datetime.fromtimestamp(ts + off, dt.timezone.utc).date())
                 s["c"].append(c); s["h"].append(q["high"][i] or c); s["l"].append(q["low"][i] or c); s["v"].append(q["volume"][i] or 0)
             return s if len(s["c"]) > 30 else None
         except Exception:
