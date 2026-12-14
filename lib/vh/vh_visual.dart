@@ -564,7 +564,7 @@ class Movers {
 
   /// Hoy en vivo (Yahoo: mayores alzas y bajas del día, empresas de más de US$2.000 M).
   static Future<Map<String, List<Map<String, dynamic>>>> hoy() async {
-    if (_hoy != null && DateTime.now().difference(_hoy!.$1).inMinutes < 3) return _hoy!.$2;
+    if (_hoy != null && DateTime.now().difference(_hoy!.$1).inSeconds < 50) return _hoy!.$2;
     Future<List<Map<String, dynamic>>> uno(String id) async {
       try {
         final j = await Mercado.json('https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?scrIds=$id&count=10');
@@ -608,12 +608,18 @@ class _TopMoversState extends State<TopMovers> {
   bool _suben = true;
   Map<String, List<Map<String, dynamic>>>? _hoy;
   Map<String, dynamic>? _otros;
+  Timer? _reloj;
   @override
   void initState() {
     super.initState();
-    Movers.hoy().then((v) { if (mounted) setState(() => _hoy = v); });
+    _hoyAhora();
     Movers.periodos().then((v) { if (mounted) setState(() => _otros = v); });
+    // Las subidas y bajadas de hoy se renuevan cada minuto.
+    _reloj = Timer.periodic(const Duration(minutes: 1), (_) => _hoyAhora());
   }
+  void _hoyAhora() => Movers.hoy().then((v) { if (mounted) setState(() => _hoy = v); });
+  @override
+  void dispose() { _reloj?.cancel(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {

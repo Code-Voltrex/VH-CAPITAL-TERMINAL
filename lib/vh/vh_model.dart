@@ -183,6 +183,33 @@ class VhModelo extends ChangeNotifier {
       Map<String, dynamic>.from((d?[k] as Map?) ?? {});
 
   /// Carga el paquete: primero la copia local (instantáneo), luego Supabase.
+  /// Revisa (con una consulta mínima) si hay datos nuevos en Supabase y, si los hay, los carga al instante.
+  DateTime? _ultimaMarca;
+  Future<void> revisarCambios() async {
+    if (demo || cargando) return;
+    try {
+      final c = Supabase.instance.client;
+      final t = admin ? 'vh_snapshot' : 'vh_publico';
+      final r = await c.from(t).select('actualizado').eq('id', 1).maybeSingle();
+      var marca = DateTime.tryParse('${r?['actualizado']}');
+      if (admin) {
+        // Compras y ventas registradas en la app (pendientes de anotar) también cuentan como cambio.
+        try {
+          final o = await c.from('vh_ops_app').select('creado').order('creado', ascending: false).limit(1).maybeSingle();
+          final f = DateTime.tryParse('${o?['creado']}');
+          if (f != null && (marca == null || f.isAfter(marca))) marca = f;
+        } catch (_) {}
+      }
+      if (marca == null) return;
+      if (_ultimaMarca == null) { _ultimaMarca = marca; return; }
+      if (marca.isAfter(_ultimaMarca!)) {
+        _ultimaMarca = marca;
+        await cargar();
+        await enVivo();
+      }
+    } catch (_) {}
+  }
+
   Future<void> cargar() async {
     // Marca carga.
     cargando = true;

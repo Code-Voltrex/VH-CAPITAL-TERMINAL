@@ -56,7 +56,8 @@ class _VhShellState extends State<VhShell> {
     super.initState();
     // Carga el paquete y enseguida actualiza en vivo; después, cada minuto.
     if (widget.modelo == null) _m.cargar().then((_) => _m.enVivo());
-    _reloj = Timer.periodic(const Duration(minutes: 1), (_) => _m.enVivo());
+    // Cada 30 segundos: precios en vivo y, si hay datos nuevos en Supabase (cartera, ranking, operaciones), se recargan solos.
+    _reloj = Timer.periodic(const Duration(seconds: 30), (_) { _m.enVivo(); _m.revisarCambios(); });
   }
   // Libera el modelo al cerrar.
   @override

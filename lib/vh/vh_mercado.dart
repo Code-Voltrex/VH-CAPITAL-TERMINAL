@@ -199,7 +199,7 @@ class _VhMercadoState extends State<VhMercado> {
     super.initState();
     _cargar();
     // Refresca cada minuto mientras la pestaña está abierta.
-    _reloj = Timer.periodic(const Duration(minutes: 1), (_) => _cargar());
+    _reloj = Timer.periodic(const Duration(seconds: 30), (_) => _cargar());
   }
 
   @override
@@ -377,7 +377,7 @@ class _VhAnalisisState extends State<VhAnalisis> {
   void initState() {
     super.initState();
     _cargar();
-    _reloj = Timer.periodic(const Duration(minutes: 1), (_) => _cargar(silencioso: true));
+    _reloj = Timer.periodic(const Duration(seconds: 30), (_) => _cargar(silencioso: true));
     WatchlistService.list().then((l) { if (mounted) setState(() => _sigo = l.any((w) => w.ticker == widget.sym.toUpperCase())); }).catchError((_) {});
   }
 
