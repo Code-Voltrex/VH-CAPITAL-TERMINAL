@@ -38,10 +38,10 @@ class ZoomGrafico {
   void zoom(double fx, double f, {int a0 = -1, int b0 = -1}) {
     final ia = a0 < 0 ? a : a0, ib = b0 < 0 ? b : b0;
     final span = ib - ia;
-    final nuevo = (span / f).round().clamp(math.min(10, n), n);
+    final nuevo = (span / f).round().clamp(math.min(10, n), n).toInt();
     final centro = ia + fx.clamp(0.0, 1.0) * span;
     var na = (centro - fx.clamp(0.0, 1.0) * nuevo).round();
-    na = na.clamp(0, n - nuevo);
+    na = na.clamp(0, n - nuevo).toInt();
     a = na; b = na + nuevo;
   }
   // Seguimiento de dedos para el pellizco (no compite con el desplazamiento de la página).
