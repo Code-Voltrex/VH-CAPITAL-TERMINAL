@@ -574,7 +574,7 @@ class _VhAnalisisState extends State<VhAnalisis> {
                         _Ley(Color(0xFFE3B341), 'Media 50 días'), _Ley(Color(0xFFC724B1), 'Media 200 días'),
                       ],
                       if (pos.isNotEmpty) const _Ley(Color(0xFF6FB3FF), 'Tu costo'),
-                      const Nota('Toca o arrastra el gráfico para ver cada día'),
+                      const Nota('Toca o arrastra para ver cada día · pellizca (o Ctrl + rueda) para acercar'),
                     ]),
                   ])),
                   // Rendimientos.

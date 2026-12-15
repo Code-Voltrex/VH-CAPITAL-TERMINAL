@@ -5,6 +5,7 @@ import 'dart:math' as math;
 // Material Design.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 // Paleta común.
 import '../theme.dart';
 // Formato de números.
@@ -56,7 +57,8 @@ class ZoomGrafico {
         return true;
       }
     }
-    if (e is PointerScrollEvent) {
+    // En Windows: Ctrl + rueda (la rueda sola sigue desplazando la página).
+    if (e is PointerScrollEvent && HardwareKeyboard.instance.isControlPressed) {
       zoom((e.localPosition.dx - izq) / (ancho - izq - der), e.scrollDelta.dy < 0 ? 1.25 : 0.8);
       return true;
     }
@@ -70,7 +72,7 @@ class ZoomGrafico {
 Widget etiquetaZoom(ZoomGrafico z) => Positioned(left: 6, top: 4, child: IgnorePointer(child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: const Color(0xE6151B26), borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.line)),
-      child: Text('Zoom ×${z.factor.toStringAsFixed(1).replaceAll('.', ',')} · doble toque para ver todo', style: const TextStyle(fontSize: 12, color: AppColors.mut)),
+      child: Text('Zoom ×${z.factor.toStringAsFixed(1).replaceAll('.', ',')} · doble toque o doble clic para ver todo', style: const TextStyle(fontSize: 12, color: AppColors.mut)),
     )));
 
 /// Gráfico de precio con cursor.

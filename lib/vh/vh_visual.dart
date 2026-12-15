@@ -1125,6 +1125,7 @@ class _CabeceraCarteraState extends State<CabeceraCartera> {
           Wrap(spacing: 14, runSpacing: 4, children: [
             _ley(g >= 0 ? AppColors.up : AppColors.down, _r == '1D' ? 'Valor de hoy' : 'Valor (acciones + caja)'),
             _ley(const Color(0xFFBCCADB), _r == '1D' ? 'Cierre anterior' : 'Capital invertido'),
+            const Text('Toca o arrastra para ver cada día · pellizca (o Ctrl + rueda) para acercar', style: TextStyle(fontSize: 12.5, color: AppColors.mut)),
           ]),
           if (previa) Padding(padding: const EdgeInsets.only(top: 4), child: Nota('Detalle diario desde el ${_dmy(h.t.first)}. Antes: tus depósitos reales y el cuadre del bróker del ${h.cuadre == null ? '' : _dmy(h.cuadre!)}${aprox ? ' (≈ estimado entre esos puntos)' : ''}. El gráfico muestra el tramo con detalle diario.')),
           if (desdeInicio) Padding(padding: EdgeInsets.only(top: 4), child: Nota('Tu registro de operaciones parte el ${h.t.first.day.toString().padLeft(2, '0')}-${h.t.first.month.toString().padLeft(2, '0')}-${h.t.first.year}: este período se calcula desde esa fecha hasta que cargue tu historial completo.')),
